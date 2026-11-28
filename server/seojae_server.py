@@ -164,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def resolve(self, rel):
         """책 폴더 밖을 가리키는 경로는 거절한다."""
+        if any(seg.startswith('.') for seg in rel.split('/')):
+            return None
         root = os.path.realpath(self.conf['root'])
         full = os.path.realpath(os.path.join(root, *[s for s in rel.split('/') if s]))
         if full != root and not full.startswith(root + os.sep):
