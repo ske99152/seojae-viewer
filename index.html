@@ -181,6 +181,7 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
       <option value="0">타이머 없음</option><option value="15">15분 뒤 정지</option><option value="30">30분 뒤 정지</option><option value="60">60분 뒤 정지</option>
     </select>
     <span class="sp"></span>
+    <button id="tSet">낭독 설정</button>
     <button id="tStop">끝내기</button>
   </div>
 
@@ -229,6 +230,14 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
       <div class="row"><label>이미지 맞춤</label><div class="seg" data-k="imgFit"><button data-v="width">폭 맞춤</button><button data-v="screen">한 화면에 한 장</button></div><span></span></div>
       <div class="row"><label>PDF 색 반전</label><div class="seg" data-k="pdfInvert"><button data-v="1">켜기</button><button data-v="0">끄기</button></div><span></span></div>
       </div>
+
+      <div class="grp" id="grpTts">듣기 (낭독)</div>
+      <div class="row"><label>대사 구분해 읽기</label><div class="seg" data-k="ttsDlg"><button data-v="1">켜기</button><button data-v="0">끄기</button></div><span></span></div>
+      <div class="row"><label for="sVoice2">대사 음성</label><select id="sVoice2"></select><span></span></div>
+      <div class="row"><label for="sPitch">지문 높낮이</label><input type="range" id="sPitch" min="0.6" max="1.6" step="0.02"><output></output></div>
+      <div class="row"><label for="sPitch2">대사 높낮이</label><input type="range" id="sPitch2" min="0.6" max="1.6" step="0.02"><output></output></div>
+      <div class="row"><label for="sGap">문단 사이 쉼</label><input type="range" id="sGap" min="0" max="1500" step="50"><output></output></div>
+      <p class="note">따옴표 안의 대사를 지문과 다른 음성·높낮이로 읽습니다. 지문 음성과 속도는 듣기 막대에서 고릅니다.</p>
 
       <div class="grp">조작</div>
       <div class="row"><label>넘김 방향</label><div class="seg" data-k="dir"><button data-v="ltr">오른쪽이 다음</button><button data-v="rtl">왼쪽이 다음</button></div><span></span></div>
@@ -299,7 +308,7 @@ const DB = {
 const DEF = { font: 'Noto Serif KR', size: 19, lh: 1.8, ls: 0, para: 0.6, indent: 1, align: 'justify', weight: 400,
   mx: 24, my: 36, maxw: 720, mode: 'page', two: 'auto', anim: 1, theme: 'paper', bg: '', fg: '',
   dir: 'ltr', awake: 1, imgFit: 'width', pdfZoom: 100, pdfInvert: 0,
-  ttsVoice: '', ttsRate: 1, volKeys: 1, sort: 'recent', fonts: [] };
+  ttsVoice: '', ttsRate: 1, ttsDlg: 1, ttsVoice2: '', ttsPitch: 1, ttsPitch2: 1.12, ttsGap: 350, volKeys: 1, sort: 'recent', fonts: [] };
 const S = Object.assign({}, DEF, ls.get('set', {}));
 const saveSet = debounce(() => ls.set('set', S), 200);
 let B = ls.get('books', []);
@@ -743,28 +752,43 @@ const List = {
 const T = { on: false, playing: false, k: 0, s: 0, run: 0, sleep: null, voices: [] };
 const synth = window.speechSynthesis;
 const NATIVE = window.AndroidApp || null; // 안드로이드 앱 안에서만 있음: 기기 TTS와 구글 로그인을 앱이 맡는다
-window.__ttsVoices = list => { const el = $('#tVoice'); el.innerHTML = '<option value="">기본 음성</option>' + list.map((v, i) => `<option value="${esc(v.n)}">음성 ${i + 1}${v.net ? ' (온라인)' : ''} · ${esc(v.n)}</option>`).join(''); el.value = S.ttsVoice; if (el.value !== S.ttsVoice) el.value = ''; el.hidden = list.length < 2; };
+window.__ttsVoices = list => { ls.set('nv', list); fillVoices(list.map((v, i) => `<option value="${esc(v.n)}">음성 ${i + 1}${v.net ? ' (온라인)' : ''} · ${esc(v.n)}</option>`).join('')); $('#tVoice').hidden = list.length < 2; };
 window.__ttsDone = id => { const p = T.pending; if (p && p.id === id) { T.pending = null; p.res(); } };
 function syncVolKeys() { if (NATIVE && NATIVE.setVolumeKeys) NATIVE.setVolumeKeys(!!cur && !!+S.volKeys && !T.playing); } // 듣는 중에는 볼륨 키가 음량 조절
 window.appKey = d => { if (cur) d > 0 ? cur.R.next() : cur.R.prev(); };
 function ttsCancel() { if (NATIVE) { NATIVE.ttsStop(); const p = T.pending; if (p) { T.pending = null; p.res(); } } else synth.cancel(); }
+function fillVoices(opts) {
+  const a = $('#tVoice'), b = $('#sVoice2');
+  a.innerHTML = '<option value="">기본 음성</option>' + opts; a.value = S.ttsVoice; if (a.value !== S.ttsVoice) a.value = '';
+  b.innerHTML = '<option value="">지문과 같은 음성</option>' + opts; b.value = S.ttsVoice2; if (b.value !== S.ttsVoice2) b.value = '';
+}
 function loadVoices() {
   if (!synth || NATIVE) return;
   T.voices = synth.getVoices().slice().sort((a, b) => (b.lang.startsWith('ko') - a.lang.startsWith('ko')) || (/samsung|삼성/i.test(b.name) - /samsung|삼성/i.test(a.name)) || a.name.localeCompare(b.name));
-  $('#tVoice').innerHTML = '<option value="">기기 기본 음성</option>' + T.voices.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
-  $('#tVoice').value = S.ttsVoice; if ($('#tVoice').value !== S.ttsVoice) $('#tVoice').value = '';
+  fillVoices(T.voices.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join(''));
 }
 function sentences(text) {
   const raw = text.replace(/\s+/g, ' ').match(/[^.!?。！？…]+[.!?。！？…]*["'”’」』)\]]*\s*/g) || [text];
   const out = []; for (const r of raw) { if (out.length && (out[out.length - 1].length < 14 || r.trim().length < 3)) out[out.length - 1] += r; else out.push(r); }
   return out.flatMap(s => s.length > 220 ? s.match(/.{1,200}(\s|$)|.{1,200}/g) : [s]).filter(s => s.trim());
 }
-function speak(text) {
-  if (NATIVE) return new Promise(res => { const id = 'u' + (T.uid = (T.uid || 0) + 1); T.pending = { id, res }; NATIVE.ttsSpeakV ? NATIVE.ttsSpeakV(id, text, +S.ttsRate, S.ttsVoice || '') : NATIVE.ttsSpeak(id, text, +S.ttsRate); });
+// 문단을 읽을 조각으로 나눈다. d = 따옴표 안의 대사
+function ttsUnits(text) {
+  const out = [];
+  for (const p of text.replace(/\s+/g, ' ').split(/(["“「『][^"”」』]{1,600}["”」』])/)) {
+    if (!p.trim()) continue; const d = !!+S.ttsDlg && /^["“「『]/.test(p);
+    for (const t of sentences(p)) out.push({ t, d });
+  }
+  return out;
+}
+const ttsWait = ms => new Promise(r => setTimeout(r, ms));
+function speak(text, dlg) {
+  const voice = dlg && S.ttsVoice2 ? S.ttsVoice2 : S.ttsVoice, pitch = +(dlg ? S.ttsPitch2 : S.ttsPitch) || 1;
+  if (NATIVE) return new Promise(res => { const id = 'u' + (T.uid = (T.uid || 0) + 1); T.pending = { id, res }; NATIVE.ttsSpeakP ? NATIVE.ttsSpeakP(id, text, +S.ttsRate, voice || '', pitch) : NATIVE.ttsSpeakV ? NATIVE.ttsSpeakV(id, text, +S.ttsRate, voice || '') : NATIVE.ttsSpeak(id, text, +S.ttsRate); });
   return new Promise(res => {
     const u = new SpeechSynthesisUtterance(text);
-    const v = T.voices.find(v => v.voiceURI === S.ttsVoice); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'ko-KR';
-    u.rate = +S.ttsRate; u.onend = u.onerror = () => res(); T.u = u;
+    const v = T.voices.find(v => v.voiceURI === voice); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'ko-KR';
+    u.rate = +S.ttsRate; u.pitch = pitch; u.onend = u.onerror = () => res(); T.u = u;
     setTimeout(() => synth.speak(u), 50);
   });
 }
@@ -773,7 +797,11 @@ async function ttsRun() {
   while (T.playing && my === T.run && cur) {
     if (T.k >= R.ttsCount()) { if (!(await R.ttsNext())) { ttsStop(); toast('끝까지 읽었습니다'); return; } if (my !== T.run) return; T.k = 0; T.s = 0; continue; }
     const text = (await R.ttsText(T.k)).trim(); if (my !== T.run) return;
-    if (text) { R.ttsShow(T.k); const ss = sentences(text); for (; T.s < ss.length; T.s++) { await speak(ss[T.s]); if (!T.playing || my !== T.run) return; } }
+    if (text) {
+      R.ttsShow(T.k); const ss = ttsUnits(text); for (; T.s < ss.length; T.s++) { await speak(ss[T.s].t, ss[T.s].d); if (!T.playing || my !== T.run) return; }
+      const head = R === Flow && /^H\d$/.test(Flow.blocks[T.k]?.tagName || '');
+      if (+S.ttsGap) { await ttsWait(+S.ttsGap * (head ? 2 : 1)); if (!T.playing || my !== T.run) return; }
+    }
     T.s = 0; T.k++;
   }
 }
@@ -829,12 +857,14 @@ async function findInBook(q) {
 
 /* ---------- settings UI ---------- */
 const RANGES = { sSize: ['size', v => v + 'px'], sLh: ['lh', v => (+v).toFixed(2)], sLs: ['ls', v => (+v).toFixed(2)], sPara: ['para', v => (+v).toFixed(1)], sIndent: ['indent', v => v + '자'],
+  sPitch: ['ttsPitch', v => (+v).toFixed(2)], sPitch2: ['ttsPitch2', v => (+v).toFixed(2)], sGap: ['ttsGap', v => (v / 1000).toFixed(2) + '초'],
   sMx: ['mx', v => v + 'px'], sMy: ['my', v => v + 'px'], sMaxw: ['maxw', v => v + 'px'], sZoom: ['pdfZoom', v => v + '%'] };
 function syncSetUI() {
   $('#themes').innerHTML = Object.entries(THEMES).map(([k, [bg, fg, nm]]) => `<button data-theme-k="${k}" aria-pressed="${!S.bg && S.theme === k}" style="background:${bg};color:${fg}" aria-label="${nm} 배경">가</button>`).join('');
   const [bg, fg] = S.bg && S.fg ? [S.bg, S.fg] : THEMES[S.theme]; $('#sBg').value = bg; $('#sFg').value = fg;
   $('#sFont').innerHTML = [...FONTS, ...S.fonts.map(f => [f, f + ' (내 폰트)'])].map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join(''); $('#sFont').value = S.font;
   for (const [id, [k, f]] of Object.entries(RANGES)) { const el = $('#' + id); el.value = S[k]; el.parentElement.querySelector('output').textContent = f(S[k]); }
+  $('#sVoice2').value = S.ttsVoice2; if ($('#sVoice2').value !== S.ttsVoice2) $('#sVoice2').value = '';
   $$('.seg[data-k]').forEach(g => $$('button', g).forEach(b => b.setAttribute('aria-pressed', String(S[g.dataset.k]) === b.dataset.v)));
 }
 function changed() { saveSet(); applyLook(); syncSetUI(); syncVolKeys(); if (cur) cur.R.resize(); }
@@ -1007,6 +1037,8 @@ $('#tPlay').onclick = () => T.playing ? ttsPause() : ttsPlay();
 $('#tPrev').onclick = () => ttsJump(T.k - 1);
 $('#tNext').onclick = () => ttsJump(T.k + 1);
 $('#tStop').onclick = ttsStop;
+$('#tSet').onclick = () => { openSheet('#shSet'); syncSetUI(); $('#grpTts').scrollIntoView(); };
+$('#sVoice2').onchange = e => { S.ttsVoice2 = e.target.value; saveSet(); };
 $('#tSleep').onchange = e => { clearTimeout(T.sleep); const m = +e.target.value; if (m) T.sleep = setTimeout(() => { ttsPause(); $('#tSleep').value = '0'; toast('타이머가 끝나 멈췄습니다'); }, m * 60000); };
 if (synth) synth.onvoiceschanged = loadVoices;
 
@@ -1058,7 +1090,7 @@ PC에서는 방향키, 스페이스, 페이지 업·다운, 마우스 휠로 넘
 `;
 window.appBack = () => { if (!$$('.sheet').every(s => s.hidden)) { closeSheets(); return true; } if (cur) { closeBook(); return true; } return false; };
 (async function start() {
-  if (NATIVE) { $('#tVoice').hidden = true; $('#volRow').hidden = !NATIVE.setVolumeKeys; }
+  if (NATIVE) { $('#volRow').hidden = !NATIVE.setVolumeKeys; __ttsVoices(ls.get('nv', [])); }
   await DB.open(); await restoreFonts();
   if (!B.length) await addFile(new Blob([SAMPLE]), '서재 뷰어 사용 안내.txt', { sample: true });
   $('#sort').value = S.sort; applyLook(); renderLib(); showBars(false); loadVoices();

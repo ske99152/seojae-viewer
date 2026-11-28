@@ -21,17 +21,17 @@ import java.util.Locale;
 public class TtsService extends Service implements TextToSpeech.OnInitListener {
     static final String SAMSUNG = "com.samsung.SMT";
     static TtsService self;
-    static String[] pending; // 서비스/엔진 준비 전에 들어온 요청 {id, text, rate, voice}
+    static String[] pending; // 서비스/엔진 준비 전에 들어온 요청 {id, text, rate, voice, pitch}
     String curVoice = "";
 
     TextToSpeech tts;
     boolean ready, triedDefault;
     PowerManager.WakeLock wake;
 
-    static synchronized void speak(String id, String text, float rate, String voice) {
+    static synchronized void speak(String id, String text, float rate, String voice, float pitch) {
         TtsService s = self;
-        if (s != null && s.ready) s.doSpeak(id, text, rate, voice);
-        else pending = new String[]{id, text, String.valueOf(rate), voice};
+        if (s != null && s.ready) s.doSpeak(id, text, rate, voice, pitch);
+        else pending = new String[]{id, text, String.valueOf(rate), voice, String.valueOf(pitch)};
     }
 
     static synchronized void cancel() {
@@ -78,7 +78,7 @@ public class TtsService extends Service implements TextToSpeech.OnInitListener {
             if (pending != null) {
                 String[] p = pending;
                 pending = null;
-                doSpeak(p[0], p[1], Float.parseFloat(p[2]), p[3]);
+                doSpeak(p[0], p[1], Float.parseFloat(p[2]), p[3], Float.parseFloat(p[4]));
             }
         }
         sendVoices();
@@ -97,7 +97,7 @@ public class TtsService extends Service implements TextToSpeech.OnInitListener {
         MainActivity.js("window.__ttsVoices&&__ttsVoices(" + sb.append("]") + ")");
     }
 
-    void doSpeak(String id, String text, float rate, String voice) {
+    void doSpeak(String id, String text, float rate, String voice, float pitch) {
         if (!voice.equals(curVoice)) {
             curVoice = voice;
             try {
@@ -106,6 +106,7 @@ public class TtsService extends Service implements TextToSpeech.OnInitListener {
             } catch (Exception e) { /* 기본 음성으로 계속 */ }
         }
         tts.setSpeechRate(rate);
+        tts.setPitch(pitch);
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, new Bundle(), id);
     }
 

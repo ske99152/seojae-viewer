@@ -155,12 +155,17 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void ttsSpeak(String id, String text, double rate) {
-            TtsService.speak(id, text, (float) rate, "");
+            TtsService.speak(id, text, (float) rate, "", 1f);
         }
 
         @JavascriptInterface
         public void ttsSpeakV(String id, String text, double rate, String voice) {
-            TtsService.speak(id, text, (float) rate, voice == null ? "" : voice);
+            TtsService.speak(id, text, (float) rate, voice == null ? "" : voice, 1f);
+        }
+
+        @JavascriptInterface
+        public void ttsSpeakP(String id, String text, double rate, String voice, double pitch) {
+            TtsService.speak(id, text, (float) rate, voice == null ? "" : voice, (float) pitch);
         }
 
         @JavascriptInterface
