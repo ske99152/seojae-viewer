@@ -373,7 +373,7 @@ async function addFile(blob, name, extra = {}) {
   let m = B.find(b => b.id === id);
   if (!m) { m = { id, name, type, size: blob.size, added: Date.now(), last: 0, pct: 0, pos: null, marks: [] }; B.push(m); }
   delete m.deleted; Object.assign(m, extra, { type, size: blob.size });
-  await DB.set('f:' + id, blob); HAVE.add(id); saveHave();
+  if (type === 'zip' && blob.size > BIG) BIGF.set(id, blob); else { await DB.set('f:' + id, blob); HAVE.add(id); saveHave(); }
   saveBooks(); renderLib();
   return m;
 }
@@ -399,9 +399,9 @@ const openSeries = new Set();
 function bookRow(b, vol) {
   return `
     <div class="book${vol ? ' vol' : ''}" data-id="${esc(b.id)}" tabindex="0" role="button">
-      <div class="chip">${esc(b.type === 'zip' ? '만화' : b.type === 'img' ? '사진' : b.type)}</div>
+      <div class="chip">${esc(b.type === 'vol' ? (b.vtype === 'img' || b.vtype === 'zip' ? '만화' : b.vtype) : b.type === 'zip' ? '만화' : b.type === 'img' ? '사진' : b.type)}</div>
       <div><div class="nm">${esc(b.name)}</div>
-        <div class="sub"><span>${Math.round((b.pct || 0) * 100)}%</span><span>${ago(b.last)}</span><span>${fsize(b.size)}</span>${b.driveId ? `<span>${HAVE.has(b.id) ? '드라이브' : '드라이브 · 받기 전'}</span>` : HAVE.has(b.id) ? '' : '<span>이 기기에 파일 없음</span>'}${b.sample ? '<span>예시</span>' : ''}</div>
+        <div class="sub"><span>${Math.round((b.pct || 0) * 100)}%</span><span>${ago(b.last)}</span><span>${fsize(b.size)}</span>${b.vkind === 'imgs' ? `<span>${b.driveId ? '드라이브 · ' : ''}묶음에서 바로 보기</span>` : b.driveId ? `<span>${HAVE.has(b.id) ? '드라이브' : '드라이브 · 받기 전'}</span>` : HAVE.has(b.id) || b.type === 'vol' ? '' : '<span>이 기기에 파일 없음</span>'}${b.sample ? '<span>예시</span>' : ''}</div>
         <div class="bar"><i style="width:${(b.pct || 0) * 100}%"></i></div></div>
       <button class="del" data-del="${esc(b.id)}">삭제</button>
     </div>`;
@@ -412,7 +412,7 @@ function seriesPick(items) {
 }
 function renderLib() {
   const q = $('#q').value.trim().toLowerCase();
-  const arr = B.filter(b => !b.deleted && (!q || b.name.toLowerCase().includes(q)));
+  const arr = B.filter(b => !b.deleted && !b.bundle && (!q || b.name.toLowerCase().includes(q)));
   const groups = new Map(), entries = [];
   for (const b of arr) { const k = seriesOf(b.name); if (k) { if (!groups.has(k.s)) groups.set(k.s, []); groups.get(k.s).push(b); } }
   for (const b of arr) {
@@ -434,7 +434,7 @@ function renderLib() {
       <button class="exp" data-exp="${esc(e.name)}">${open ? '접기' : '권 목록'}</button>
     </div>` + (open ? e.items.map(x => bookRow(x, true)).join('') : '');
   }).join('') : `<p class="empty">${q ? '검색 결과가 없습니다.' : '책이 없습니다. 파일 열기를 누르거나 창에 파일을 끌어다 놓으세요.'}</p>`;
-  const last = B.filter(b => !b.deleted && b.last && (b.pct || 0) < 1).sort((a, b) => b.last - a.last)[0], c = $('#cont');
+  const last = B.filter(b => !b.deleted && !b.bundle && b.last && (b.pct || 0) < 1).sort((a, b) => b.last - a.last)[0], c = $('#cont');
   c.hidden = !last;
   if (last) { c.dataset.id = last.id; c.innerHTML = `<span><small>읽던 책</small><b>${esc(last.name)}</b></span><span class="go">${Math.round((last.pct || 0) * 100)}% · 이어 읽기</span>`; }
 }
@@ -559,6 +559,105 @@ async function zipBook(zip, blob) {
   }
   return { kind: 'img', n: names.length, async getBlob(i) { return new Blob([await zip.file(names[i]).async('arraybuffer')], { type: MIME[extOf(names[i])] || '' }); }, close() {} };
 }
+/* ---------- 큰 압축 묶음: 통째로 받지 않고 목차와 필요한 부분만 읽는다 ---------- */
+let BIG = 120 * 1048576;            // 이보다 큰 zip은 묶음으로 다룬다
+const BIGF = new Map();             // 이번 실행에서 고른 큰 로컬 파일 (기기에 따로 저장하지 않는다)
+const blobSrc = blob => ({ size: blob.size, read: async (a, b) => new Uint8Array(await blob.slice(a, b).arrayBuffer()) });
+const driveSrc = (id, size) => ({ size, read: async (a, b) => new Uint8Array(await (await gFetch(`${GAPI}files/${id}?alt=media`, { headers: { Range: `bytes=${a}-${b - 1}` } })).arrayBuffer()) });
+function zipName(bytes, utf8) {
+  if (!utf8) { try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) { return new TextDecoder('euc-kr').decode(bytes); } }
+  return new TextDecoder('utf-8').decode(bytes);
+}
+// zip 끝의 목차를 읽어 [{name, method, cs(압축 크기), us(원래 크기), off(위치), enc}]로 돌려준다 (4GB 넘는 zip64 포함)
+async function zipIndex(src) {
+  const tail = await src.read(Math.max(0, src.size - 65600), src.size), dv = new DataView(tail.buffer, tail.byteOffset, tail.length);
+  let i = tail.length - 22; while (i >= 0 && dv.getUint32(i, true) !== 0x06054b50) i--;
+  if (i < 0) throw new Error('압축 파일의 목차를 찾지 못했습니다');
+  let n = dv.getUint16(i + 10, true), cdSize = dv.getUint32(i + 12, true), cdOff = dv.getUint32(i + 16, true);
+  if (n === 0xffff || cdSize === 0xffffffff || cdOff === 0xffffffff) {
+    const li = i - 20; if (li < 0 || dv.getUint32(li, true) !== 0x07064b50) throw new Error('큰 압축 파일의 목차를 찾지 못했습니다');
+    const eo = Number(dv.getBigUint64(li + 8, true)), e = await src.read(eo, eo + 56), ev = new DataView(e.buffer, e.byteOffset, e.length);
+    n = Number(ev.getBigUint64(32, true)); cdSize = Number(ev.getBigUint64(40, true)); cdOff = Number(ev.getBigUint64(48, true));
+  }
+  const cd = await src.read(cdOff, cdOff + cdSize), cv = new DataView(cd.buffer, cd.byteOffset, cd.length), out = [];
+  for (let k = 0, p = 0; k < n && p + 46 <= cd.length; k++) {
+    if (cv.getUint32(p, true) !== 0x02014b50) break;
+    const flag = cv.getUint16(p + 8, true), method = cv.getUint16(p + 10, true), nl = cv.getUint16(p + 28, true), el = cv.getUint16(p + 30, true), cl = cv.getUint16(p + 32, true);
+    let cs = cv.getUint32(p + 20, true), us = cv.getUint32(p + 24, true), off = cv.getUint32(p + 42, true);
+    for (let q = p + 46 + nl, qe = q + el; q + 4 <= qe;) {
+      const id = cv.getUint16(q, true), sz = cv.getUint16(q + 2, true);
+      if (id === 1) { let r = q + 4; if (us === 0xffffffff) { us = Number(cv.getBigUint64(r, true)); r += 8; } if (cs === 0xffffffff) { cs = Number(cv.getBigUint64(r, true)); r += 8; } if (off === 0xffffffff) off = Number(cv.getBigUint64(r, true)); }
+      q += 4 + sz;
+    }
+    const name = zipName(cd.subarray(p + 46, p + 46 + nl), flag & 0x800);
+    if (!name.endsWith('/')) out.push({ name, method, cs, us, off, enc: flag & 1 });
+    p += 46 + nl + el + cl;
+  }
+  return out;
+}
+// 묶음 안의 파일 하나만 읽어 푼다
+async function zipRead(src, e) {
+  if (e.enc) throw new Error('암호가 걸린 압축 파일은 열 수 없습니다');
+  const buf = await src.read(e.off, Math.min(src.size, e.off + 30 + 600 + e.cs)), dv = new DataView(buf.buffer, buf.byteOffset, buf.length);
+  if (dv.getUint32(0, true) !== 0x04034b50) throw new Error('압축 파일이 손상되었습니다');
+  const st = 30 + dv.getUint16(26, true) + dv.getUint16(28, true);
+  const data = st + e.cs <= buf.length ? buf.subarray(st, st + e.cs) : await src.read(e.off + st, e.off + st + e.cs);
+  if (e.method === 0) return data;
+  if (e.method === 8) return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  throw new Error('이 압축 방식은 열 수 없습니다');
+}
+const isBundle = m => m.type === 'zip' && m.size > BIG;
+async function bigSrc(p) {
+  const f = BIGF.get(p.id) || await DB.get('f:' + p.id);
+  if (f) return blobSrc(f);
+  if (p.driveId) return driveSrc(p.driveId, p.size);
+  throw new Error('이 기기에는 묶음 파일이 없습니다. 파일을 다시 열어 주세요');
+}
+async function bigIndex(p, src) { let ix = await DB.get('zi:' + p.id); if (!ix) { ix = await zipIndex(src); await DB.set('zi:' + p.id, ix); } return ix; }
+const dirOf = n => n.includes('/') ? n.slice(0, n.lastIndexOf('/')) : '';
+// 묶음 안을 권으로 나눈다: 안에 든 책 파일(zip·cbz·epub·pdf 등)은 한 권, 그림은 폴더 하나가 한 권
+function volumesOf(p, ix) {
+  const base = p.name.replace(/\.[^.]+$/, ''), vols = [], dirs = new Map();
+  for (const e of ix) {
+    if (/(^|\/)(__MACOSX|\.)/.test(e.name)) continue;
+    const t = EXT[extOf(e.name)];
+    if (t === 'img') { const d = dirOf(e.name); if (!dirs.has(d)) dirs.set(d, { n: 0, size: 0 }); const g = dirs.get(d); g.n++; g.size += e.us; }
+    else if (t && e.us > (t === 'txt' || t === 'html' ? 20000 : 0)) vols.push({ key: e.name, kind: 'file', vtype: t, size: e.us, raw: e.name.replace(/^.*\//, '').replace(/\.[^.]+$/, '') });
+  }
+  for (const [d, g] of dirs) if (g.n >= 3) vols.push({ key: d, kind: 'imgs', vtype: 'img', size: g.size, raw: d ? d.replace(/^.*\//, '') : base });
+  for (const v of vols) v.name = /[가-힣A-Za-z]{2,}/.test(v.raw) ? v.raw : `${base} ${v.raw}`;
+  return vols.sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));
+}
+function imgsBook(src, ix, key) {
+  const es = ix.filter(e => EXT[extOf(e.name)] === 'img' && dirOf(e.name) === key && !/(^|\/)(__MACOSX|\.)/.test(e.name)).sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));
+  if (!es.length) throw new Error('이 권에 그림이 없습니다');
+  return { kind: 'img', n: es.length, async getBlob(i) { return new Blob([await zipRead(src, es[i])], { type: MIME[extOf(es[i].name)] || '' }); }, close() {} };
+}
+// 묶음이면 권별로 서재에 올리고(null), 묶음 속 한 권이면 그 책을 돌려준다
+async function openBig(m) {
+  if (m.type !== 'vol') {
+    const src = await bigSrc(m), ix = await bigIndex(m, src), vols = volumesOf(m, ix);
+    if (!vols.length) throw new Error('묶음 안에 읽을 수 있는 책이 없습니다');
+    if (vols.length === 1 && vols[0].kind === 'imgs') return imgsBook(src, ix, vols[0].key);
+    for (const v of vols) {
+      const id = m.id + '#' + v.key; if (B.some(b => b.id === id)) continue;
+      B.push({ id, name: v.name, type: 'vol', size: v.size, added: Date.now(), last: 0, pct: 0, pos: null, marks: [], parent: m.id, vkey: v.key, vkind: v.kind, vtype: v.vtype, driveId: m.driveId });
+    }
+    m.bundle = true; ls.set('books', B); renderLib(); toast(`${m.name}: ${vols.length}권으로 나눠 서재에 올렸습니다`, 4000);
+    return null;
+  }
+  const p = B.find(b => b.id === m.parent); if (!p) throw new Error('원본 묶음 정보가 없습니다');
+  const src = await bigSrc(p), ix = await bigIndex(p, src);
+  if (m.vkind === 'imgs') return imgsBook(src, ix, m.vkey);
+  let blob = await DB.get('f:' + m.id);
+  if (!blob) {
+    const e = ix.find(x => x.name === m.vkey); if (!e) throw new Error('묶음 안에서 이 권을 찾지 못했습니다');
+    toast(`${m.name} 받는 중… (${fsize(e.cs)})`, 180000);
+    blob = new Blob([await zipRead(src, e)]); await DB.set('f:' + m.id, blob); HAVE.add(m.id); saveHave();
+  }
+  return loadBook({ ...m, type: m.vtype }, blob);
+}
+
 async function loadBook(m, blob) {
   switch (m.type) {
     case 'pdf': {
@@ -598,12 +697,18 @@ function closeSheets() { $$('.sheet').forEach(s => s.hidden = true); }
 function openSheet(id) { closeSheets(); $(id).hidden = false; }
 
 async function openBook(m) {
-  let blob = await DB.get('f:' + m.id);
-  if (!blob && m.driveId) { try { blob = await gDownload(m.driveId, m.name, m.size); await DB.set('f:' + m.id, blob); HAVE.add(m.id); saveHave(); } catch (e) { toast('드라이브에서 받지 못했습니다. 구글 드라이브를 먼저 연결해 주세요'); return; } }
-  if (!blob) { toast('이 기기에는 파일이 없습니다. 같은 파일을 다시 열면 읽던 곳에서 이어집니다'); return; }
+  let pre = null;
+  if (m.type === 'vol' || isBundle(m)) {
+    toast('여는 중…', 60000);
+    try { pre = await openBig(m); } catch (e) { console.error(e); toast('열지 못했습니다: ' + (e.message || e), 5000); return; }
+    if (!pre) return;
+  }
+  let blob = pre ? null : await DB.get('f:' + m.id);
+  if (!pre && !blob && m.driveId) { try { blob = await gDownload(m.driveId, m.name, m.size); await DB.set('f:' + m.id, blob); HAVE.add(m.id); saveHave(); } catch (e) { toast('드라이브에서 받지 못했습니다. 구글 드라이브를 먼저 연결해 주세요'); return; } }
+  if (!pre && !blob) { toast('이 기기에는 파일이 없습니다. 같은 파일을 다시 열면 읽던 곳에서 이어집니다'); return; }
   toast('여는 중…', 60000);
   try {
-    const book = await loadBook(m, blob);
+    const book = pre || await loadBook(m, blob);
     cur = { m, book };
     cur.R = book.kind === 'flow' ? Flow : List;
     $('#lib').hidden = true; $('#reader').hidden = false; closeSheets(); showBars(false);
@@ -1169,6 +1274,11 @@ $('#gCrumbs').onclick = e => { const b = e.target.closest('[data-crumb]'); if (b
 $('#gList').onclick = async e => {
   const f = e.target.closest('[data-folder]'); if (f) { GD.path.push({ id: f.dataset.folder, name: f.dataset.name }); gList().catch(err => toast(err.message)); return; }
   const g = e.target.closest('[data-gfile]'); if (!g) return;
+  if (EXT[extOf(g.dataset.name)] === 'zip' && +g.dataset.size > BIG) {
+    let m = B.find(b => b.id === 'g:' + g.dataset.gfile);
+    if (!m) { m = { id: 'g:' + g.dataset.gfile, name: g.dataset.name, type: 'zip', size: +g.dataset.size, added: Date.now(), last: 0, pct: 0, pos: null, marks: [], driveId: g.dataset.gfile }; B.push(m); saveBooks(); }
+    delete m.deleted; closeSheets(); openBook(m); return;
+  }
   try { const blob = await gDownload(g.dataset.gfile, g.dataset.name, +g.dataset.size); const m = await addFile(blob, g.dataset.name, { driveId: g.dataset.gfile }); closeSheets(); openBook(m); }
   catch (err) { toast('받지 못했습니다: ' + err.message); }
 };
