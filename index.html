@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서재 뷰어</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang&family=Gowun+Dodum&family=Hahmlet:wght@400;600&family=IBM+Plex+Sans+KR:wght@400;500;600&family=Nanum+Gothic&family=Nanum+Myeongjo&family=Noto+Sans+KR:wght@400;600&family=Noto+Serif+KR:wght@400;600&display=swap">
+<style>
+:root{
+  /* layout: one-screen app. Library = list; reader = full-bleed page with overlay bars and bottom sheets. */
+  --bg:#f3f5f6; --surface:#ffffff; --ink:#1b2226; --muted:#647078; --line:#d9dfe2; --accent:#0f6b73; --accent-ink:#ffffff; --warn:#b3261e;
+  --ui:"IBM Plex Sans KR","Noto Sans KR",system-ui,sans-serif;
+  --rbg:#fbfaf7; --rfg:#22252a;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#12171a; --surface:#1b2226; --ink:#e4e9eb; --muted:#93a0a7; --line:#2e383d; --accent:#58b8bf; --accent-ink:#06282b; --warn:#ff8a80; color-scheme:dark; } }
+:root[data-theme="dark"]{
+  --bg:#12171a; --surface:#1b2226; --ink:#e4e9eb; --muted:#93a0a7; --line:#2e383d; --accent:#58b8bf; --accent-ink:#06282b; --warn:#ff8a80; color-scheme:dark; }
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:15px;line-height:1.5;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 12px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.ghost{border-color:transparent;background:transparent}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input[type=text],input[type=search],select{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 10px;min-width:0}
+[hidden]{display:none!important}
+
+/* library */
+#lib{height:100%;display:flex;flex-direction:column;max-width:860px;margin:0 auto;padding:0 16px}
+#lib header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:16px 0 10px}
+#lib h1{font-size:20px;margin:0;margin-right:auto;font-weight:600;letter-spacing:-.01em}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 12px;color:var(--muted)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.tools{display:flex;gap:8px;padding:10px 0}
+.tools input{flex:1}
+#list,#log{flex:1;overflow-y:auto;padding-bottom:24px}
+.book{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.book:hover{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+.chip{font-size:11px;font-weight:600;text-transform:uppercase;text-align:center;padding:4px 0;border-radius:6px;background:color-mix(in srgb,var(--accent) 14%,var(--surface));color:var(--accent);letter-spacing:.03em}
+.book .nm{font-weight:500;overflow-wrap:anywhere}
+.book .sub{font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.bar{height:3px;background:var(--line);border-radius:2px;margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.book .del{font-size:12px;padding:4px 8px;color:var(--muted)}
+.book .del.sure{color:var(--warn);border-color:var(--warn)}
+.empty{color:var(--muted);padding:28px 4px}
+.day{font-size:12px;color:var(--muted);padding:14px 4px 4px;font-weight:600}
+.logrow{display:flex;gap:10px;padding:7px 4px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer}
+.logrow time,.logrow .d{color:var(--muted);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.logrow .n{flex:1;overflow-wrap:anywhere}
+
+/* reader */
+#reader{position:fixed;inset:0;background:var(--rbg);color:var(--rfg)}
+#stage{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+#stage.paged{overflow:hidden}
+#clip{max-width:var(--maxw);margin:0 auto;padding:var(--my) var(--mx) calc(var(--my) + 40px)}
+#stage.paged #clip{position:absolute;inset:var(--my) var(--mx) calc(var(--my) + 14px);max-width:none;padding:0;overflow:hidden;margin:0}
+#flow{font-family:var(--rfont);font-size:var(--rsize);line-height:var(--rlh);letter-spacing:var(--rls);font-weight:var(--rweight);text-align:var(--ralign);overflow-wrap:anywhere}
+#stage.paged #flow{height:100%;column-fill:auto}
+#stage.paged.anim #flow{transition:transform .18s ease}
+@media (prefers-reduced-motion: reduce){#stage.paged.anim #flow{transition:none}}
+#flow p{margin:0 0 var(--rpara);text-indent:var(--rindent)}
+#flow h1,#flow h2,#flow h3,#flow h4{line-height:1.35;margin:1.2em 0 .8em;text-align:left;text-indent:0;break-after:avoid;text-wrap:balance}
+#flow h1{font-size:1.5em}#flow h2{font-size:1.3em}#flow h3{font-size:1.15em}
+#flow img,#flow svg{max-width:100%;max-height:var(--imgmax,none);height:auto;break-inside:avoid}
+#flow a{color:inherit}
+#flow pre{white-space:pre-wrap}
+#flow .tts-on{background:color-mix(in srgb,var(--rfg) 13%,transparent);border-radius:4px}
+#flow mark{background:#ffd54a;color:#000}
+.secnav{display:flex;gap:8px;justify-content:space-between;padding:20px 0;font-family:var(--ui);font-size:14px}
+#stage.paged .secnav{display:none}
+.secnav button{background:transparent;border-color:color-mix(in srgb,var(--rfg) 30%,transparent);color:var(--rfg)}
+#foot{position:absolute;left:0;right:0;bottom:0;padding:5px var(--mx);font-size:11px;color:color-mix(in srgb,var(--rfg) 55%,transparent);display:flex;gap:8px;justify-content:space-between;pointer-events:none;font-variant-numeric:tabular-nums;background:linear-gradient(transparent,var(--rbg) 60%)}
+#foot span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg{margin:0 auto 8px;background:#fff;position:relative;box-shadow:0 0 0 1px color-mix(in srgb,var(--rfg) 12%,transparent)}
+.pg canvas,.pg img{display:block;width:100%;height:auto}
+#stage.inv .pg canvas{filter:invert(1) hue-rotate(180deg)}
+.im{margin:0 auto;min-height:120px;display:flex;justify-content:center}
+.im img{display:block;max-width:100%;height:auto}
+#stage.fitscreen .im{height:100%;align-items:center}
+#stage.fitscreen .im img{max-height:100%;width:auto;object-fit:contain}
+#list2{min-height:100%}
+
+.rbar{position:absolute;left:0;right:0;background:var(--surface);color:var(--ink);display:flex;align-items:center;gap:6px;padding:8px 10px;z-index:5;box-shadow:0 0 12px rgba(0,0,0,.18)}
+#top{top:0;flex-wrap:wrap}
+#top .ttl{flex:1;min-width:80px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#top button{padding:6px 9px;font-size:13px}
+#bot{bottom:0;font-variant-numeric:tabular-nums;font-size:13px}
+#bot input[type=range]{flex:1;accent-color:var(--accent);min-width:0}
+#ttsbar{bottom:0;flex-wrap:wrap;z-index:6;row-gap:6px}
+#ttsbar select{max-width:170px;flex:1}
+#ttsbar .sp{flex:1}
+
+.sheet{position:absolute;z-index:8;background:var(--surface);color:var(--ink);box-shadow:0 0 24px rgba(0,0,0,.3);display:flex;flex-direction:column;right:0;top:0;bottom:0;width:min(400px,100%)}
+.sheet h2{font-size:16px;margin:0;font-weight:600}
+.sheet .hd{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.sheet .hd h2{flex:1}
+.sheet .bd{overflow-y:auto;padding:10px 14px 24px;flex:1}
+.row{display:grid;grid-template-columns:110px 1fr auto;gap:10px;align-items:center;padding:7px 0}
+.row label{color:var(--muted);font-size:13px}
+.row output{font-size:12px;color:var(--muted);min-width:42px;text-align:right;font-variant-numeric:tabular-nums}
+.row input[type=range]{width:100%;accent-color:var(--accent)}
+.row select,.row input[type=text]{width:100%}
+.grp{font-size:12px;font-weight:600;color:var(--accent);margin:16px 0 2px;letter-spacing:.02em}
+.sw{display:flex;gap:6px;flex-wrap:wrap}
+.sw button{width:38px;height:38px;border-radius:50%;padding:0;font-size:13px;font-weight:600}
+.sw button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}
+.seg{display:flex;gap:4px;flex-wrap:wrap}
+.seg button{padding:5px 10px;font-size:13px}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.item{padding:9px 4px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px;overflow-wrap:anywhere;display:flex;gap:8px;align-items:baseline}
+.item:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.item.cur{color:var(--accent);font-weight:600}
+.item small{color:var(--muted);margin-left:auto;white-space:nowrap}
+.note{font-size:13px;color:var(--muted);margin:8px 0}
+.note a{color:var(--accent)}
+.crumbs{display:flex;flex-wrap:wrap;gap:4px;font-size:13px;padding:8px 0}
+.crumbs button{padding:3px 8px}
+#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:#1b2226;color:#fff;padding:9px 16px;border-radius:20px;font-size:14px;z-index:20;max-width:90%;text-align:center}
+#drop{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--accent) 80%,transparent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:600;pointer-events:none}
+</style>
+</head>
+<body>
+
+<main id="lib">
+  <header>
+    <h1>서재</h1>
+    <button class="primary" id="btnOpen">파일 열기</button>
+    <button id="btnDrive">구글 드라이브</button>
+    <button id="btnSync" hidden>동기화</button>
+  </header>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabBooks" aria-selected="true">책 목록</button>
+    <button role="tab" id="tabLog" aria-selected="false">읽은 기록</button>
+  </div>
+  <div class="tools" id="libTools">
+    <input type="search" id="q" placeholder="제목 검색" aria-label="제목 검색">
+    <select id="sort" aria-label="정렬">
+      <option value="recent">최근 읽은 순</option>
+      <option value="name">이름순</option>
+      <option value="added">추가한 순</option>
+    </select>
+  </div>
+  <div id="list"></div>
+  <div id="log" hidden></div>
+  <input type="file" id="file" multiple hidden>
+  <input type="file" id="fontFile" accept=".ttf,.otf,.woff,.woff2" hidden>
+</main>
+
+<section id="reader" hidden>
+  <div id="stage"><div id="clip"><div id="flow"></div></div><div id="list2" hidden></div></div>
+  <div id="foot"><span id="footL"></span><span id="footR"></span></div>
+
+  <div class="rbar" id="top">
+    <button id="bBack" aria-label="서재로">← 서재</button>
+    <div class="ttl" id="ttl"></div>
+    <button id="bToc">목차</button>
+    <button id="bMark">책갈피 추가</button>
+    <button id="bFind">찾기</button>
+    <button id="bTts">듣기</button>
+    <button id="bSet">설정</button>
+  </div>
+  <div class="rbar" id="bot">
+    <button id="bPrev" aria-label="이전">‹</button>
+    <input type="range" id="prog" min="0" max="1000" value="0" aria-label="읽은 위치">
+    <span id="pct">0%</span>
+    <button id="bNext" aria-label="다음">›</button>
+  </div>
+
+  <div class="rbar" id="ttsbar" hidden>
+    <button id="tPrev" aria-label="이전 문단">⏮</button>
+    <button id="tPlay" class="primary">일시정지</button>
+    <button id="tNext" aria-label="다음 문단">⏭</button>
+    <select id="tVoice" aria-label="음성"></select>
+    <select id="tRate" aria-label="속도"></select>
+    <select id="tSleep" aria-label="취침 타이머">
+      <option value="0">타이머 없음</option><option value="15">15분 뒤 정지</option><option value="30">30분 뒤 정지</option><option value="60">60분 뒤 정지</option>
+    </select>
+    <span class="sp"></span>
+    <button id="tStop">끝내기</button>
+  </div>
+
+  <aside class="sheet" id="shToc" hidden>
+    <div class="hd"><h2>목차와 책갈피</h2><button class="ghost" data-close>닫기</button></div>
+    <div class="tabs"><button id="tocTab1" aria-selected="true">목차</button><button id="tocTab2" aria-selected="false">책갈피</button></div>
+    <div class="bd" id="tocBody"></div>
+  </aside>
+
+  <aside class="sheet" id="shFind" hidden>
+    <div class="hd"><h2>본문 찾기</h2><button class="ghost" data-close>닫기</button></div>
+    <div class="bd"><form id="findForm" style="display:flex;gap:8px"><input type="search" id="findQ" placeholder="찾을 말" style="flex:1"><button class="primary">찾기</button></form><div id="findOut"></div></div>
+  </aside>
+
+  <aside class="sheet" id="shSet" hidden>
+    <div class="hd"><h2>보기 설정</h2><button class="ghost" data-close>닫기</button></div>
+    <div class="bd">
+      <div class="grp">배경</div>
+      <div class="sw" id="themes"></div>
+      <div class="row"><label for="sBg">직접 고르기</label><div style="display:flex;gap:8px;align-items:center"><input type="color" id="sBg" aria-label="배경색"><input type="color" id="sFg" aria-label="글자색"><button id="sColorOff" style="font-size:12px;padding:4px 8px">해제</button></div><span></span></div>
+
+      <div id="flowSet">
+      <div class="grp">글꼴</div>
+      <div class="row"><label for="sFont">글꼴</label><select id="sFont"></select><button id="sFontAdd" style="font-size:12px;padding:5px 8px">내 폰트 추가</button></div>
+      <div class="row"><label for="sSize">글자 크기</label><input type="range" id="sSize" min="12" max="40" step="1"><output></output></div>
+      <div class="row"><label for="sWeight">굵기</label><div class="seg" id="sWeight" data-k="weight"><button data-v="300">가늘게</button><button data-v="400">보통</button><button data-v="600">굵게</button></div><span></span></div>
+      <div class="row"><label for="sLh">줄 간격</label><input type="range" id="sLh" min="1.2" max="2.6" step="0.05"><output></output></div>
+      <div class="row"><label for="sLs">자간</label><input type="range" id="sLs" min="-0.05" max="0.2" step="0.01"><output></output></div>
+      <div class="row"><label for="sPara">문단 간격</label><input type="range" id="sPara" min="0" max="2" step="0.1"><output></output></div>
+      <div class="row"><label for="sIndent">들여쓰기</label><input type="range" id="sIndent" min="0" max="3" step="0.5"><output></output></div>
+      <div class="row"><label>정렬</label><div class="seg" data-k="align"><button data-v="justify">양쪽 맞춤</button><button data-v="left">왼쪽</button></div><span></span></div>
+
+      <div class="grp">페이지</div>
+      <div class="row"><label>넘김 방식</label><div class="seg" data-k="mode"><button data-v="page">페이지</button><button data-v="scroll">스크롤</button></div><span></span></div>
+      <div class="row"><label>두 쪽 보기</label><div class="seg" data-k="two"><button data-v="auto">자동</button><button data-v="on">켜기</button><button data-v="off">끄기</button></div><span></span></div>
+      <div class="row"><label for="sMx">좌우 여백</label><input type="range" id="sMx" min="8" max="120" step="2"><output></output></div>
+      <div class="row"><label for="sMy">위아래 여백</label><input type="range" id="sMy" min="16" max="100" step="2"><output></output></div>
+      <div class="row"><label for="sMaxw">본문 폭(스크롤)</label><input type="range" id="sMaxw" min="420" max="1400" step="20"><output></output></div>
+      <div class="row"><label>넘김 효과</label><div class="seg" data-k="anim"><button data-v="1">켜기</button><button data-v="0">끄기</button></div><span></span></div>
+      <div class="row" id="encRow"><label for="sEnc">텍스트 인코딩</label><select id="sEnc"><option value="auto">자동</option><option value="utf-8">UTF-8</option><option value="euc-kr">EUC-KR / CP949</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option><option value="shift_jis">Shift_JIS</option><option value="gbk">GBK</option></select><span></span></div>
+      </div>
+
+      <div id="listSet">
+      <div class="grp">PDF · 이미지</div>
+      <div class="row"><label for="sZoom">확대</label><input type="range" id="sZoom" min="40" max="300" step="5"><output></output></div>
+      <div class="row"><label>이미지 맞춤</label><div class="seg" data-k="imgFit"><button data-v="width">폭 맞춤</button><button data-v="screen">한 화면에 한 장</button></div><span></span></div>
+      <div class="row"><label>PDF 색 반전</label><div class="seg" data-k="pdfInvert"><button data-v="1">켜기</button><button data-v="0">끄기</button></div><span></span></div>
+      </div>
+
+      <div class="grp">조작</div>
+      <div class="row"><label>넘김 방향</label><div class="seg" data-k="dir"><button data-v="ltr">오른쪽이 다음</button><button data-v="rtl">왼쪽이 다음</button></div><span></span></div>
+      <div class="row"><label>화면 꺼짐 방지</label><div class="seg" data-k="awake"><button data-v="1">켜기</button><button data-v="0">끄기</button></div><span></span></div>
+      <div class="row"><label>전체 화면</label><div><button id="sFull" style="font-size:13px">전체 화면 전환</button></div><span></span></div>
+      <p class="note">화면 왼쪽·오른쪽을 누르면 넘어가고, 가운데를 누르면 메뉴가 나옵니다. PC에서는 방향키, 스페이스, 마우스 휠을 씁니다.</p>
+    </div>
+  </aside>
+</section>
+
+<aside class="sheet" id="shDrive" hidden style="position:fixed">
+  <div class="hd"><h2>구글 드라이브</h2><button class="ghost" data-close>닫기</button></div>
+  <div class="bd">
+    <div id="gSetup">
+      <p class="note">구글 계정으로 로그인하면 내 드라이브의 책을 열고, 읽은 위치를 기기끼리 맞춥니다.</p>
+      <button class="primary" id="gConnect">구글 로그인</button>
+      <p class="note" id="gMsg"></p>
+    </div>
+    <div id="gBrowse" hidden>
+      <form id="gFind" style="display:flex;gap:8px"><input type="search" id="gQ" placeholder="드라이브에서 파일 이름 검색" style="flex:1"><button>검색</button></form>
+      <div class="crumbs" id="gCrumbs"></div>
+      <div id="gList"></div>
+    </div>
+  </div>
+</aside>
+
+<div id="toast" hidden role="status"></div>
+<div id="drop" hidden>여기에 놓으면 서재에 추가됩니다</div>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/pdf.min.js"></script>
+<script>
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+/* ---------- storage ---------- */
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem('sj.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('sj.' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const DB = {
+  db: null, mem: new Map(),
+  async open() {
+    try {
+      this.db = await new Promise((res, rej) => {
+        const r = indexedDB.open('seojae', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+    } catch (e) { this.db = null; }
+  },
+  tx(mode, fn) {
+    return new Promise((res, rej) => {
+      const t = this.db.transaction('kv', mode); const rq = fn(t.objectStore('kv'));
+      t.oncomplete = () => res(rq.result); t.onerror = t.onabort = () => rej(t.error);
+    });
+  },
+  async get(k) { if (this.db) { try { const v = await this.tx('readonly', s => s.get(k)); if (v !== undefined) return v; } catch (e) {} } return this.mem.get(k); },
+  async set(k, v) { if (this.db) { try { await this.tx('readwrite', s => s.put(v, k)); return; } catch (e) {} } this.mem.set(k, v); },
+  async del(k) { this.mem.delete(k); if (this.db) { try { await this.tx('readwrite', s => s.delete(k)); } catch (e) {} } }
+};
+
+const DEF = { font: 'Noto Serif KR', size: 19, lh: 1.8, ls: 0, para: 0.6, indent: 1, align: 'justify', weight: 400,
+  mx: 24, my: 36, maxw: 720, mode: 'page', two: 'auto', anim: 1, theme: 'paper', bg: '', fg: '',
+  dir: 'ltr', awake: 1, imgFit: 'width', pdfZoom: 100, pdfInvert: 0,
+  ttsVoice: '', ttsRate: 1, sort: 'recent', fonts: [] };
+const S = Object.assign({}, DEF, ls.get('set', {}));
+const saveSet = debounce(() => ls.set('set', S), 200);
+let B = ls.get('books', []);
+const saveBooks = debounce(() => ls.set('books', B), 300);
+let LOG = ls.get('log', []);
+
+const THEMES = { paper: ['#fbfaf7', '#22252a', '흰'], sepia: ['#f1e7d0', '#3b2f20', '미색'], gray: ['#e2e5e7', '#1f2328', '회'],
+  green: ['#d6e7d3', '#1e2b1f', '녹'], dark: ['#1e2126', '#c9ccd1', '어둠'], black: ['#000000', '#9a9da2', '검정'] };
+const FONTS = [['Noto Serif KR', '본명조'], ['Noto Sans KR', '본고딕'], ['Nanum Myeongjo', '나눔명조'], ['Nanum Gothic', '나눔고딕'],
+  ['Gowun Batang', '고운바탕'], ['Gowun Dodum', '고운돋움'], ['Hahmlet', '함렛'], ['IBM Plex Sans KR', 'IBM 플렉스'], ['system-ui', '기기 기본 글꼴']];
+
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
+function ago(t) {
+  if (!t) return '아직 안 읽음';
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 1) return '방금'; if (m < 60) return m + '분 전'; if (m < 1440) return Math.floor(m / 60) + '시간 전';
+  if (m < 2880) return '어제'; const d = new Date(t); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
+}
+const fsize = n => n > 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB';
+
+/* ---------- file types ---------- */
+const EXT = { txt: 'txt', text: 'txt', log: 'txt', md: 'txt', markdown: 'txt', csv: 'txt', srt: 'txt', smi: 'txt', json: 'txt',
+  epub: 'epub', pdf: 'pdf', zip: 'zip', cbz: 'zip', html: 'html', htm: 'html', xhtml: 'html', docx: 'docx',
+  jpg: 'img', jpeg: 'img', png: 'img', gif: 'img', webp: 'img', bmp: 'img', avif: 'img', svg: 'img' };
+const IMG_RE = /\.(jpe?g|png|gif|webp|bmp|avif)$/i;
+const extOf = n => (n.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
+async function sniff(blob, name) {
+  const t = EXT[extOf(name)]; if (t) return t;
+  const h = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+  if (h[0] === 0x25 && h[1] === 0x50 && h[2] === 0x44 && h[3] === 0x46) return 'pdf';
+  if (h[0] === 0x50 && h[1] === 0x4b) return 'zip';
+  if ((h[0] === 0xff && h[1] === 0xd8) || (h[0] === 0x89 && h[1] === 0x50) || (h[0] === 0x47 && h[1] === 0x49)) return 'img';
+  return 'txt';
+}
+
+/* ---------- library ---------- */
+async function addFile(blob, name, extra = {}) {
+  const type = await sniff(blob, name);
+  const id = extra.driveId ? 'g:' + extra.driveId : name + ':' + blob.size;
+  let m = B.find(b => b.id === id);
+  if (!m) { m = { id, name, type, size: blob.size, added: Date.now(), last: 0, pct: 0, pos: null, marks: [] }; B.push(m); }
+  delete m.deleted; Object.assign(m, extra, { type, size: blob.size });
+  await DB.set('f:' + id, blob);
+  saveBooks(); renderLib();
+  return m;
+}
+async function addFiles(files) {
+  let last;
+  for (const f of files) {
+    if (/\.(rar|cbr|7z|hwp|hwpx|mobi|azw3?)$/i.test(f.name)) { toast(`${extOf(f.name).toUpperCase()} 형식은 아직 열 수 없습니다`); continue; }
+    last = await addFile(f, f.name);
+  }
+  if (last && files.length === 1) openBook(last);
+}
+function renderLib() {
+  const q = $('#q').value.trim().toLowerCase();
+  let arr = B.filter(b => !b.deleted && (!q || b.name.toLowerCase().includes(q)));
+  const k = S.sort;
+  arr.sort(k === 'name' ? (a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }) : k === 'added' ? (a, b) => b.added - a.added : (a, b) => (b.last || b.added) - (a.last || a.added));
+  $('#list').innerHTML = arr.length ? arr.map(b => `
+    <div class="book" data-id="${esc(b.id)}" tabindex="0" role="button">
+      <div class="chip">${esc(b.type === 'zip' ? '만화' : b.type === 'img' ? '사진' : b.type)}</div>
+      <div><div class="nm">${esc(b.name)}</div>
+        <div class="sub"><span>${Math.round((b.pct || 0) * 100)}%</span><span>${ago(b.last)}</span><span>${fsize(b.size)}</span>${b.driveId ? '<span>드라이브</span>' : ''}${b.sample ? '<span>예시</span>' : ''}</div>
+        <div class="bar"><i style="width:${(b.pct || 0) * 100}%"></i></div></div>
+      <button class="del" data-del="${esc(b.id)}">삭제</button>
+    </div>`).join('') : `<p class="empty">${q ? '검색 결과가 없습니다.' : '책이 없습니다. 파일 열기를 누르거나 창에 파일을 끌어다 놓으세요.'}</p>`;
+}
+function renderLog() {
+  if (!LOG.length) { $('#log').innerHTML = '<p class="empty">아직 읽은 기록이 없습니다. 책을 읽고 닫으면 여기에 남습니다.</p>'; return; }
+  let day = '', html = '';
+  for (const e of [...LOG].reverse()) {
+    const d = new Date(e.t0), ds = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
+    if (ds !== day) { day = ds; html += `<div class="day">${ds}</div>`; }
+    const min = Math.max(1, Math.round((e.t1 - e.t0) / 60000));
+    html += `<div class="logrow" data-id="${esc(e.id)}"><time>${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</time><span class="n">${esc(e.name)}</span><span class="d">${min}분 · ${Math.round(e.p0 * 100)}→${Math.round(e.p1 * 100)}%</span></div>`;
+  }
+  $('#log').innerHTML = html;
+}
+async function removeBook(id) {
+  const m = B.find(b => b.id === id); if (!m) return;
+  m.deleted = Date.now(); m.last = Date.now(); await DB.del('f:' + id); saveBooks(); renderLib();
+}
+
+/* ---------- text decoding ---------- */
+function decodeText(buf, enc) {
+  const u = new Uint8Array(buf);
+  if (enc && enc !== 'auto') return new TextDecoder(enc).decode(u);
+  if (u[0] === 0xef && u[1] === 0xbb && u[2] === 0xbf) return new TextDecoder('utf-8').decode(u);
+  if (u[0] === 0xff && u[1] === 0xfe) return new TextDecoder('utf-16le').decode(u);
+  if (u[0] === 0xfe && u[1] === 0xff) return new TextDecoder('utf-16be').decode(u);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch (e) {}
+  return new TextDecoder('euc-kr').decode(u);
+}
+const HEAD_RE = /^\s*(#{1,6}\s+\S|제\s*\d+\s*[화장편부회권막]|\d{1,5}\s*[화장회]([\s.:)\-]|$)|chapter\s+\d+|part\s+\d+|프롤로그|에필로그|외전|prologue|epilogue)/i;
+function textBook(text) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const secs = [], toc = []; let cur = [], len = 0;
+  const push = () => { if (cur.length) { secs.push({ lines: cur, len }); cur = []; len = 0; } };
+  for (let raw of lines) {
+    const ln = raw.trim(); if (!ln) continue;
+    const head = ln.length < 60 && HEAD_RE.test(ln);
+    if ((head && len > 3000) || len > 24000) push();
+    if (head) toc.push({ title: ln.replace(/^#+\s*/, ''), sec: secs.length, blk: cur.length });
+    cur.push(head ? '\u0001' + ln.replace(/^#+\s*/, '') : ln); len += ln.length;
+  }
+  push();
+  if (!secs.length) secs.push({ lines: ['(내용이 없습니다)'], len: 1 });
+  return { kind: 'flow', sections: secs.map((s, i) => ({ len: s.len, title: '' })), toc,
+    async getHTML(i) { return secs[i].lines.map(l => l[0] === '\u0001' ? `<h3>${esc(l.slice(1))}</h3>` : `<p>${esc(l)}</p>`).join(''); },
+    close() {} };
+}
+
+/* ---------- html / epub ---------- */
+function cleanDoc(doc) {
+  $$('script,style,link,meta,iframe,object,embed,form,input,button,title,base', doc).forEach(e => e.remove());
+  $$('*', doc).forEach(e => { for (const a of [...e.attributes]) if (/^on/i.test(a.name) || a.name === 'style' || a.name === 'class') e.removeAttribute(a.name); });
+  return doc.body || doc.documentElement;
+}
+function resolvePath(base, rel) {
+  rel = rel.split('#')[0]; try { rel = decodeURIComponent(rel); } catch (e) {}
+  if (rel.startsWith('/')) return rel.slice(1);
+  const parts = base.split('/'); parts.pop();
+  for (const p of rel.split('/')) { if (p === '..') parts.pop(); else if (p && p !== '.') parts.push(p); }
+  return parts.join('/');
+}
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', avif: 'image/avif' };
+async function epubBook(zip) {
+  const xml = async p => new DOMParser().parseFromString(await zip.file(p).async('string'), 'application/xml');
+  const opfPath = (await xml('META-INF/container.xml')).querySelector('rootfile').getAttribute('full-path');
+  const opf = await xml(opfPath);
+  const man = {}; $$('manifest > item', opf).forEach(i => man[i.getAttribute('id')] = { href: resolvePath(opfPath, i.getAttribute('href')), props: i.getAttribute('properties') || '', type: i.getAttribute('media-type') || '' });
+  const spine = $$('spine > itemref', opf).map(r => man[r.getAttribute('idref')]).filter(m => m && zip.file(m.href)).map(m => m.href);
+  if (!spine.length) throw new Error('본문을 찾지 못했습니다');
+  const title = opf.querySelector('metadata > *|title, title')?.textContent?.trim();
+  const toc = [];
+  const addToc = (t, href, base) => { const sec = spine.indexOf(resolvePath(base, href)); if (sec >= 0 && t.trim()) toc.push({ title: t.trim().replace(/\s+/g, ' '), sec, blk: 0 }); };
+  try {
+    const nav = Object.values(man).find(m => /\bnav\b/.test(m.props));
+    const ncxId = opf.querySelector('spine')?.getAttribute('toc');
+    const ncx = man[ncxId] || Object.values(man).find(m => m.type === 'application/x-dtbncx+xml');
+    if (nav && zip.file(nav.href)) {
+      const d = new DOMParser().parseFromString(await zip.file(nav.href).async('string'), 'text/html');
+      $$('nav a[href]', d).forEach(a => addToc(a.textContent, a.getAttribute('href'), nav.href));
+    }
+    if (!toc.length && ncx && zip.file(ncx.href)) {
+      const d = await xml(ncx.href);
+      $$('navPoint', d).forEach(n => addToc(n.querySelector('navLabel')?.textContent || '', n.querySelector('content')?.getAttribute('src') || '', ncx.href));
+    }
+  } catch (e) {}
+  const urls = [], cache = new Map();
+  const blobURL = async p => { if (cache.has(p)) return cache.get(p); const f = zip.file(p); if (!f) return ''; const u = URL.createObjectURL(new Blob([await f.async('arraybuffer')], { type: MIME[extOf(p)] || '' })); urls.push(u); cache.set(p, u); return u; };
+  return { kind: 'flow', title, toc, spine,
+    sections: spine.map(p => ({ len: zip.file(p)._data?.uncompressedSize || 2000, title: '' })),
+    async getHTML(i) {
+      const p = spine[i], src = await zip.file(p).async('string');
+      let doc = new DOMParser().parseFromString(src, 'application/xhtml+xml');
+      if (doc.querySelector('parsererror')) doc = new DOMParser().parseFromString(src, 'text/html');
+      const body = cleanDoc(doc);
+      for (const im of $$('img', body)) { const s = im.getAttribute('src'); if (s && !/^data:/.test(s)) im.setAttribute('src', await blobURL(resolvePath(p, s))); }
+      for (const im of $$('image', body)) { const s = im.getAttribute('xlink:href') || im.getAttribute('href'); if (s && !/^data:/.test(s)) { const u = await blobURL(resolvePath(p, s)); im.setAttribute('href', u); im.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', u); } }
+      for (const a of $$('a[href]', body)) { const h = a.getAttribute('href'); if (!/^[a-z]+:/i.test(h)) { a.setAttribute('data-link', resolvePath(p, h)); a.setAttribute('href', '#'); } else { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); } }
+      return new XMLSerializer().serializeToString(body).replace(/^<body[^>]*>|<\/body>$/g, '');
+    },
+    close() { urls.forEach(u => URL.revokeObjectURL(u)); } };
+}
+function htmlBook(text) {
+  const body = cleanDoc(new DOMParser().parseFromString(text, 'text/html'));
+  $$('img', body).forEach(i => { if (!/^data:/.test(i.getAttribute('src') || '')) i.remove(); });
+  $$('a[href]', body).forEach(a => { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); });
+  const html = body.innerHTML;
+  return { kind: 'flow', sections: [{ len: html.length, title: '' }], toc: [], async getHTML() { return html; }, close() {} };
+}
+async function zipBook(zip, blob) {
+  if (zip.file('META-INF/container.xml')) return epubBook(zip);
+  if (zip.file('word/document.xml')) {
+    const d = new DOMParser().parseFromString(await zip.file('word/document.xml').async('string'), 'application/xml');
+    return textBook([...d.getElementsByTagName('w:p')].map(p => [...p.getElementsByTagName('w:t')].map(t => t.textContent).join('')).join('\n'));
+  }
+  const names = Object.keys(zip.files).filter(n => !zip.files[n].dir && IMG_RE.test(n) && !/(^|\/)(__MACOSX|\.)/.test(n))
+    .sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
+  if (!names.length) {
+    const txt = Object.keys(zip.files).filter(n => /\.txt$/i.test(n)).sort((a, b) => a.localeCompare(b, 'ko', { numeric: true }));
+    if (!txt.length) throw new Error('압축 파일 안에 읽을 수 있는 이미지나 텍스트가 없습니다');
+    let all = ''; for (const n of txt) all += decodeText(await zip.file(n).async('arraybuffer')) + '\n';
+    return textBook(all);
+  }
+  return { kind: 'img', n: names.length, async getBlob(i) { return new Blob([await zip.file(names[i]).async('arraybuffer')], { type: MIME[extOf(names[i])] || '' }); }, close() {} };
+}
+async function loadBook(m, blob) {
+  switch (m.type) {
+    case 'pdf': {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+      const doc = await pdfjsLib.getDocument({ data: await blob.arrayBuffer(), cMapUrl: 'vendor/cmaps/', cMapPacked: true }).promise;
+      return { kind: 'pdf', n: doc.numPages, doc, close() { doc.destroy(); } };
+    }
+    case 'epub': case 'zip': case 'docx': return zipBook(await JSZip.loadAsync(blob), blob);
+    case 'img': return { kind: 'img', n: 1, async getBlob() { return blob; }, close() {} };
+    case 'html': return htmlBook(decodeText(await blob.arrayBuffer(), m.enc));
+    default: return textBook(decodeText(await blob.arrayBuffer(), m.enc));
+  }
+}
+
+/* ---------- reader shell ---------- */
+const stage = $('#stage'), clip = $('#clip'), flow = $('#flow'), list2 = $('#list2');
+let cur = null;      // { m, book, R }  R = active reader impl
+let session = null, wake = null;
+
+function applyLook() {
+  const [bg, fg] = S.bg && S.fg ? [S.bg, S.fg] : THEMES[S.theme] || THEMES.paper;
+  const st = document.documentElement.style;
+  st.setProperty('--rbg', bg); st.setProperty('--rfg', fg);
+  st.setProperty('--rfont', `"${S.font}", "Noto Serif KR", serif`); st.setProperty('--rsize', S.size + 'px');
+  st.setProperty('--rlh', S.lh); st.setProperty('--rls', S.ls + 'em'); st.setProperty('--rpara', S.para + 'em');
+  st.setProperty('--rindent', S.indent + 'em'); st.setProperty('--ralign', S.align); st.setProperty('--rweight', S.weight);
+  st.setProperty('--mx', S.mx + 'px'); st.setProperty('--my', S.my + 'px'); st.setProperty('--maxw', S.maxw + 'px');
+  stage.classList.toggle('anim', !!+S.anim);
+  stage.classList.toggle('inv', !!+S.pdfInvert && cur?.book.kind === 'pdf');
+  stage.classList.toggle('fitscreen', S.imgFit === 'screen' && cur?.book.kind === 'img');
+}
+async function setWake(on) {
+  try { if (on && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } else if (!on && wake) { await wake.release(); wake = null; } } catch (e) {}
+}
+function showBars(on) { $('#top').hidden = $('#bot').hidden = !on; }
+function closeSheets() { $$('.sheet').forEach(s => s.hidden = true); }
+function openSheet(id) { closeSheets(); $(id).hidden = false; }
+
+async function openBook(m) {
+  let blob = await DB.get('f:' + m.id);
+  if (!blob && m.driveId) { try { blob = await gDownload(m.driveId, m.name, m.size); await DB.set('f:' + m.id, blob); } catch (e) { toast('드라이브에서 받지 못했습니다. 구글 드라이브를 먼저 연결해 주세요'); return; } }
+  if (!blob) { toast('이 기기에는 파일이 없습니다. 같은 파일을 다시 열면 읽던 곳에서 이어집니다'); return; }
+  toast('여는 중…', 60000);
+  try {
+    const book = await loadBook(m, blob);
+    cur = { m, book };
+    cur.R = book.kind === 'flow' ? Flow : List;
+    $('#lib').hidden = true; $('#reader').hidden = false; closeSheets(); showBars(false);
+    $('#ttl').textContent = m.name;
+    $('#flowSet').hidden = book.kind !== 'flow'; $('#listSet').hidden = book.kind === 'flow';
+    $('#encRow').hidden = !(m.type === 'txt' || m.type === 'html'); $('#sEnc').value = m.enc || 'auto';
+    $('#bFind').hidden = book.kind !== 'flow'; $('#bTts').hidden = book.kind === 'img';
+    clip.hidden = book.kind !== 'flow'; list2.hidden = book.kind === 'flow';
+    applyLook(); syncSetUI();
+    await cur.R.open(m.pos);
+    session = { id: m.id, name: m.name, t0: Date.now(), p0: m.pct || 0 };
+    setWake(!!+S.awake);
+    $('#toast').hidden = true;
+  } catch (e) { console.error(e); cur = null; $('#reader').hidden = true; $('#lib').hidden = false; toast('파일을 열지 못했습니다: ' + (e.message || e), 5000); }
+}
+function savePos() {
+  if (!cur) return;
+  const { m, R } = cur; m.pos = R.pos(); m.pct = clamp(R.pct(), 0, 1); m.last = Date.now(); saveBooks();
+  $('#prog').value = Math.round(m.pct * 1000); $('#pct').textContent = Math.round(m.pct * 100) + '%';
+  const [l, r] = R.foot(); $('#footL').textContent = l; $('#footR').textContent = r;
+}
+function endSession() {
+  if (!session || !cur) return;
+  const t1 = Date.now();
+  if (t1 - session.t0 > 15000) { LOG.push({ ...session, t1, p1: cur.m.pct || 0 }); LOG = LOG.slice(-500); ls.set('log', LOG); }
+  session = null;
+}
+function closeBook() {
+  if (!cur) return;
+  ttsStop(); savePos(); endSession(); cur.R.close(); cur.book.close(); cur = null; setWake(false);
+  ls.set('books', B);
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $('#reader').hidden = true; $('#lib').hidden = false; renderLib(); renderLog(); gSync();
+}
+
+/* ---------- flow reader (txt, epub, html, docx) ---------- */
+const BLOCK_SEL = 'p,h1,h2,h3,h4,h5,h6,li,pre,dt,dd,blockquote,div,td,figcaption';
+const Flow = {
+  sec: 0, blocks: [], page: 0, pages: 1, step: 1, pre: [], total: 1,
+  async open(pos) {
+    const s = cur.book.sections; this.pre = []; let t = 0; for (const x of s) { this.pre.push(t); t += x.len; } this.total = t || 1;
+    await this.show(clamp(pos?.sec || 0, 0, s.length - 1), pos ? { blk: pos.blk || 0 } : 'start');
+  },
+  close() { flow.innerHTML = ''; flow.style.transform = ''; },
+  paged() { return S.mode === 'page'; },
+  async show(i, where) {
+    const n = cur.book.sections.length; this.sec = i;
+    flow.innerHTML = await cur.book.getHTML(i) +
+      `<div class="secnav">${i > 0 ? '<button data-sec="-1">‹ 이전 장</button>' : '<span></span>'}${i < n - 1 ? '<button data-sec="1">다음 장 ›</button>' : '<span>끝</span>'}</div>`;
+    this.blocks = $$(BLOCK_SEL, flow).filter(e => !e.closest('.secnav') && !e.querySelector(BLOCK_SEL) && (e.textContent.trim() || e.querySelector('img,svg')));
+    if (!this.blocks.length) this.blocks = [flow];
+    this.blocks.forEach((b, k) => b.dataset.k = k);
+    $$('img', flow).forEach(im => { if (!im.complete) im.addEventListener('load', () => this.relayoutSoon(), { once: true }); });
+    this.layout(where && where.blk != null ? clamp(where.blk, 0, this.blocks.length - 1) : 0);
+    if (where === 'end') { if (this.paged()) this.setPage(this.pages - 1); else stage.scrollTop = stage.scrollHeight; }
+    else if (where && where.frac != null) { if (this.paged()) this.setPage(Math.floor(where.frac * this.pages)); else stage.scrollTop = where.frac * (stage.scrollHeight - stage.clientHeight); }
+    savePos();
+  },
+  layout(anchor) {
+    const k = anchor ?? this.curBlk();
+    stage.classList.toggle('paged', this.paged());
+    if (this.paged()) {
+      stage.scrollTop = 0;
+      const cw = clip.clientWidth, gap = Math.max(32, S.mx * 2);
+      const two = S.two === 'on' || (S.two === 'auto' && cw > 900);
+      flow.style.columnCount = two ? 2 : 1; flow.style.columnGap = gap + 'px';
+      document.documentElement.style.setProperty('--imgmax', Math.max(120, clip.clientHeight - 8) + 'px');
+      this.step = cw + gap;
+      this.pages = Math.max(1, Math.ceil((flow.scrollWidth + gap) / this.step - 0.02));
+    } else {
+      flow.style.columnCount = ''; flow.style.columnGap = ''; flow.style.transform = '';
+      document.documentElement.style.setProperty('--imgmax', 'none'); this.page = 0; this.pages = 1;
+    }
+    this.goBlk(k);
+  },
+  relayoutSoon: debounce(function () { if (cur?.R === Flow) { Flow.layout(); savePos(); } }, 120),
+  blkPage(el) { return Math.floor((el.getBoundingClientRect().left - flow.getBoundingClientRect().left + 2) / this.step); },
+  setPage(p) { this.page = clamp(p, 0, this.pages - 1); flow.style.transform = `translateX(${-this.page * this.step}px)`; },
+  curBlk() {
+    const bs = this.blocks; if (!bs.length || bs[0] === flow) return 0;
+    if (this.paged()) { for (let k = 0; k < bs.length; k++) if (this.blkPage(bs[k]) >= this.page) return k; return bs.length - 1; }
+    const top = stage.getBoundingClientRect().top + Math.min(S.my, 24) + 6;
+    for (let k = 0; k < bs.length; k++) if (bs[k].getBoundingClientRect().bottom > top) return k;
+    return bs.length - 1;
+  },
+  goBlk(k) {
+    const b = this.blocks[k]; if (!b || b === flow) { if (this.paged()) this.setPage(0); return; }
+    if (this.paged()) this.setPage(this.blkPage(b));
+    else stage.scrollTop += b.getBoundingClientRect().top - stage.getBoundingClientRect().top - Math.min(S.my, 24);
+  },
+  async next() {
+    if (this.paged()) { if (this.page < this.pages - 1) this.setPage(this.page + 1); else return this.nextSec(); }
+    else { if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4) return this.nextSec(); stage.scrollBy(0, stage.clientHeight * 0.9); }
+    savePos();
+  },
+  async prev() {
+    if (this.paged()) { if (this.page > 0) this.setPage(this.page - 1); else return this.prevSec(); }
+    else { if (stage.scrollTop <= 2) return this.prevSec(); stage.scrollBy(0, -stage.clientHeight * 0.9); }
+    savePos();
+  },
+  async nextSec() { if (this.sec < cur.book.sections.length - 1) { stage.scrollTop = 0; await this.show(this.sec + 1, 'start'); return true; } toast('마지막입니다'); return false; },
+  async prevSec() { if (this.sec > 0) await this.show(this.sec - 1, 'end'); else toast('처음입니다'); },
+  frac() { return this.paged() ? this.page / this.pages : stage.scrollTop / Math.max(1, stage.scrollHeight - stage.clientHeight) * (1 - stage.clientHeight / Math.max(stage.clientHeight, stage.scrollHeight)); },
+  pct() {
+    const last = this.sec === cur.book.sections.length - 1;
+    if (last && (this.paged() ? this.page === this.pages - 1 : stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4)) return 1;
+    return (this.pre[this.sec] + cur.book.sections[this.sec].len * this.frac()) / this.total;
+  },
+  pos() { return { sec: this.sec, blk: this.curBlk() }; },
+  foot() {
+    const n = cur.book.sections.length, t = [...cur.book.toc].reverse().find(x => x.sec < this.sec || (x.sec === this.sec && x.blk <= this.curBlk()));
+    return [t ? t.title : cur.m.name, (this.paged() ? `${this.page + 1}/${this.pages}쪽 · ` : '') + (n > 1 ? `${this.sec + 1}/${n}장 · ` : '') + Math.round(this.pct() * 100) + '%'];
+  },
+  async gotoPct(p) {
+    const tgt = p * this.total; let i = this.pre.length - 1; while (i > 0 && this.pre[i] > tgt) i--;
+    await this.show(i, { frac: clamp((tgt - this.pre[i]) / cur.book.sections[i].len, 0, 0.999) });
+  },
+  async goto(sec, blk) { await this.show(sec, { blk }); },
+  resize() { this.layout(); savePos(); },
+  // tts
+  ttsCount() { return this.blocks.length; },
+  ttsStart() { return this.curBlk(); },
+  async ttsText(k) { return this.blocks[k].innerText || ''; },
+  ttsShow(k) {
+    $$('.tts-on', flow).forEach(e => e.classList.remove('tts-on'));
+    const b = this.blocks[k]; if (!b || b === flow) return; b.classList.add('tts-on');
+    if (this.paged()) { const p = this.blkPage(b); if (p !== this.page) this.setPage(p); }
+    else { const r = b.getBoundingClientRect(), s = stage.getBoundingClientRect(); if (r.top < s.top + 40 || r.bottom > s.bottom - 120) stage.scrollTop += r.top - s.top - stage.clientHeight * 0.3; }
+    savePos();
+  },
+  ttsClear() { $$('.tts-on', flow).forEach(e => e.classList.remove('tts-on')); },
+  async ttsNext() { return this.nextSec(); }
+};
+
+/* ---------- list reader (pdf pages, images) ---------- */
+const List = {
+  n: 0, i: 0, items: [], io: null, live: [], ratio: 1.414, pw: 600,
+  async open(pos) {
+    const bk = cur.book; this.n = bk.n; this.live = [];
+    stage.classList.remove('paged'); list2.innerHTML = '';
+    if (bk.kind === 'pdf') { const v = (await bk.doc.getPage(1)).getViewport({ scale: 1 }); this.ratio = v.height / v.width; this.pw = v.width; }
+    const frag = document.createDocumentFragment();
+    for (let k = 0; k < this.n; k++) { const d = document.createElement('div'); d.className = bk.kind === 'pdf' ? 'pg' : 'im'; d.dataset.k = k; frag.append(d); }
+    list2.append(frag); this.items = [...list2.children];
+    this.size();
+    this.io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) this.render(+e.target.dataset.k); }), { root: stage, rootMargin: '120% 0px' });
+    this.items.forEach(d => this.io.observe(d));
+    this.go(clamp(pos?.i || 0, 0, this.n - 1));
+    stage.addEventListener('scroll', this.onScroll, { passive: true });
+  },
+  close() { this.io?.disconnect(); stage.removeEventListener('scroll', this.onScroll); this.live.forEach(k => this.drop(k)); list2.innerHTML = ''; stage.classList.remove('inv', 'fitscreen'); },
+  size() {
+    const pdf = cur.book.kind === 'pdf', w = Math.round(Math.min(stage.clientWidth, pdf ? 1100 : 1000) * S.pdfZoom / 100);
+    list2.style.width = S.imgFit === 'screen' && !pdf ? '' : Math.max(w, 0) + 'px';
+    list2.style.margin = '0 auto'; list2.style.padding = pdf ? '8px 0 60px' : '0';
+    stage.style.overflowX = w > stage.clientWidth ? 'auto' : '';
+    this.items.forEach(d => { if (pdf) { if (!d.dataset.r) d.style.aspectRatio = `1 / ${this.ratio}`; } });
+  },
+  async render(k) {
+    const d = this.items[k]; if (!d || d.dataset.on) return; d.dataset.on = 1; this.live.push(k);
+    try {
+      if (cur.book.kind === 'pdf') {
+        const page = await cur.book.doc.getPage(k + 1), v1 = page.getViewport({ scale: 1 });
+        d.style.aspectRatio = `${v1.width} / ${v1.height}`; d.dataset.r = 1;
+        let sc = d.clientWidth / v1.width * Math.min(devicePixelRatio || 1, 2.5);
+        sc = Math.min(sc, Math.sqrt(12e6 / (v1.width * v1.height)));
+        const vp = page.getViewport({ scale: sc }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        if (d.dataset.on) { d.innerHTML = ''; d.append(c); }
+      } else {
+        const u = URL.createObjectURL(await cur.book.getBlob(k)), im = new Image(); im.src = u; im.alt = `${k + 1}번째 그림`; d.dataset.u = u;
+        im.onload = () => { d.style.minHeight = '0'; }; d.innerHTML = ''; d.append(im);
+      }
+    } catch (e) { d.textContent = '표시하지 못했습니다'; }
+    while (this.live.length > 14) { const far = this.live.reduce((a, b) => Math.abs(b - this.i) > Math.abs(a - this.i) ? b : a); if (Math.abs(far - this.i) < 4) break; this.drop(far); }
+  },
+  drop(k) {
+    const d = this.items[k]; if (!d) return; this.live = this.live.filter(x => x !== k);
+    if (d.dataset.u) { d.style.minHeight = d.offsetHeight + 'px'; URL.revokeObjectURL(d.dataset.u); delete d.dataset.u; }
+    d.innerHTML = ''; delete d.dataset.on; this.io?.unobserve(d); this.io?.observe(d);
+  },
+  onScroll: debounce(() => {
+    if (!cur || cur.R !== List) return; const L = List, top = stage.getBoundingClientRect().top + stage.clientHeight * 0.3;
+    let k = L.i; while (k > 0 && L.items[k].getBoundingClientRect().top > top) k--;
+    while (k < L.n - 1 && L.items[k].getBoundingClientRect().bottom < top) k++;
+    L.i = k; savePos();
+  }, 80),
+  go(k) { this.i = clamp(k, 0, this.n - 1); const d = this.items[this.i]; stage.scrollTop += d.getBoundingClientRect().top - stage.getBoundingClientRect().top; savePos(); },
+  screenMode() { return cur.book.kind === 'img' && S.imgFit === 'screen'; },
+  async next() { if (this.screenMode()) { if (this.i < this.n - 1) this.go(this.i + 1); else toast('마지막입니다'); } else { if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4) toast('마지막입니다'); stage.scrollBy(0, stage.clientHeight * 0.9); } },
+  async prev() { if (this.screenMode()) { if (this.i > 0) this.go(this.i - 1); else toast('처음입니다'); } else stage.scrollBy(0, -stage.clientHeight * 0.9); },
+  pct() { return this.n <= 1 ? (this.n ? 1 : 0) : this.i / (this.n - 1); },
+  pos() { return { i: this.i }; },
+  foot() { return [cur.m.name, `${this.i + 1}/${this.n}${cur.book.kind === 'pdf' ? '쪽' : '장'}`]; },
+  async gotoPct(p) { this.go(Math.round(p * (this.n - 1))); },
+  async goto(i) { this.go(i); },
+  resize() { const k = this.i; this.size(); [...this.live].forEach(x => this.drop(x)); this.go(k); },
+  ttsCount() { return cur.book.kind === 'pdf' ? this.n : 0; },
+  ttsStart() { return this.i; },
+  async ttsText(k) { const tc = await (await cur.book.doc.getPage(k + 1)).getTextContent(); return tc.items.map(i => i.str + (i.hasEOL ? '\n' : '')).join(' '); },
+  ttsShow(k) { if (k !== this.i) this.go(k); },
+  ttsClear() {},
+  async ttsNext() { return false; }
+};
+
+/* ---------- TTS (기기 내장 음성) ---------- */
+const T = { on: false, playing: false, k: 0, s: 0, run: 0, sleep: null, voices: [] };
+const synth = window.speechSynthesis;
+function loadVoices() {
+  if (!synth) return;
+  T.voices = synth.getVoices().slice().sort((a, b) => (b.lang.startsWith('ko') - a.lang.startsWith('ko')) || (/samsung|삼성/i.test(b.name) - /samsung|삼성/i.test(a.name)) || a.name.localeCompare(b.name));
+  $('#tVoice').innerHTML = '<option value="">기기 기본 음성</option>' + T.voices.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+  $('#tVoice').value = S.ttsVoice; if ($('#tVoice').value !== S.ttsVoice) $('#tVoice').value = '';
+}
+function sentences(text) {
+  const raw = text.replace(/\s+/g, ' ').match(/[^.!?。！？…]+[.!?。！？…]*["'”’」』)\]]*\s*/g) || [text];
+  const out = []; for (const r of raw) { if (out.length && (out[out.length - 1].length < 14 || r.trim().length < 3)) out[out.length - 1] += r; else out.push(r); }
+  return out.flatMap(s => s.length > 220 ? s.match(/.{1,200}(\s|$)|.{1,200}/g) : [s]).filter(s => s.trim());
+}
+function speak(text) {
+  return new Promise(res => {
+    const u = new SpeechSynthesisUtterance(text);
+    const v = T.voices.find(v => v.voiceURI === S.ttsVoice); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'ko-KR';
+    u.rate = +S.ttsRate; u.onend = u.onerror = () => res(); T.u = u;
+    setTimeout(() => synth.speak(u), 50);
+  });
+}
+async function ttsRun() {
+  const my = ++T.run, R = cur.R;
+  while (T.playing && my === T.run && cur) {
+    if (T.k >= R.ttsCount()) { if (!(await R.ttsNext())) { ttsStop(); toast('끝까지 읽었습니다'); return; } if (my !== T.run) return; T.k = 0; T.s = 0; continue; }
+    const text = (await R.ttsText(T.k)).trim(); if (my !== T.run) return;
+    if (text) { R.ttsShow(T.k); const ss = sentences(text); for (; T.s < ss.length; T.s++) { await speak(ss[T.s]); if (!T.playing || my !== T.run) return; } }
+    T.s = 0; T.k++;
+  }
+}
+function ttsPlay() { T.playing = true; $('#tPlay').textContent = '일시정지'; setWake(true); ttsRun(); }
+function ttsPause() { T.playing = false; T.run++; synth.cancel(); $('#tPlay').textContent = '이어 듣기'; }
+function ttsJump(k) { if (!T.on) return; T.run++; synth.cancel(); T.k = clamp(k, 0, Math.max(0, cur.R.ttsCount() - 1)); T.s = 0; ttsPlay(); }
+function ttsOpen() {
+  if (!synth) { toast('이 브라우저에는 읽어 주는 음성이 없습니다'); return; }
+  if (!cur.R.ttsCount()) { toast('읽을 글자가 없습니다'); return; }
+  loadVoices(); T.on = true; T.k = cur.R.ttsStart(); T.s = 0; showBars(false); closeSheets(); $('#ttsbar').hidden = false; ttsPlay();
+}
+function ttsStop() {
+  if (!T.on) return; T.on = false; T.playing = false; T.run++; synth?.cancel(); clearTimeout(T.sleep); $('#tSleep').value = '0';
+  $('#ttsbar').hidden = true; cur?.R.ttsClear(); setWake(!!+S.awake && !!cur);
+}
+
+/* ---------- 목차 · 책갈피 · 찾기 ---------- */
+let tocTab = 1;
+function renderToc() {
+  $('#tocTab1').setAttribute('aria-selected', tocTab === 1); $('#tocTab2').setAttribute('aria-selected', tocTab === 2);
+  const bk = cur.book, R = cur.R, body = $('#tocBody');
+  if (tocTab === 2) {
+    const ms = cur.m.marks || [];
+    body.innerHTML = ms.length ? ms.map((x, i) => `<div class="item" data-mark="${i}"><span>${esc(x.text)}</span><small>${Math.round(x.pct * 100)}% <button class="ghost" data-unmark="${i}" style="padding:0 4px;font-size:12px">지우기</button></small></div>`).join('') : '<p class="note">책갈피가 없습니다. 위쪽 메뉴의 책갈피 추가를 누르면 지금 위치가 저장됩니다.</p>';
+    return;
+  }
+  if (bk.kind === 'flow') {
+    const toc = bk.toc.length ? bk.toc : bk.sections.map((s, i) => ({ title: `${i + 1}장`, sec: i, blk: 0 }));
+    const p = R.pos(); let ci = -1; toc.forEach((t, i) => { if (t.sec < p.sec || (t.sec === p.sec && t.blk <= p.blk)) ci = i; });
+    body.innerHTML = toc.map((t, i) => `<div class="item${i === ci ? ' cur' : ''}" data-sec="${t.sec}" data-blk="${t.blk}">${esc(t.title)}</div>`).join('');
+    body.querySelector('.cur')?.scrollIntoView({ block: 'center' });
+  } else {
+    const step = Math.max(1, Math.ceil(bk.n / 200)); let h = '';
+    for (let i = 0; i < bk.n; i += step) h += `<div class="item${i === R.i ? ' cur' : ''}" data-i="${i}">${i + 1}${bk.kind === 'pdf' ? '쪽' : '번째'}</div>`;
+    body.innerHTML = h;
+  }
+}
+function addMark() {
+  const R = cur.R, m = cur.m; m.marks = m.marks || [];
+  let text = cur.book.kind === 'flow' ? (R.blocks[R.curBlk()]?.textContent || '').trim().slice(0, 50) : R.foot()[1];
+  m.marks.push({ pos: R.pos(), pct: R.pct(), text: text || '(그림)', t: Date.now() }); saveBooks(); toast('책갈피를 추가했습니다');
+}
+async function findInBook(q) {
+  const out = $('#findOut'); out.innerHTML = '<p class="note">찾는 중…</p>';
+  const bk = cur.book, res = [], lq = q.toLowerCase(), tmp = document.createElement('div');
+  for (let i = 0; i < bk.sections.length && res.length < 200; i++) {
+    tmp.innerHTML = await bk.getHTML(i);
+    const bs = $$(BLOCK_SEL, tmp).filter(e => !e.querySelector(BLOCK_SEL) && (e.textContent.trim() || e.querySelector('img,svg')));
+    bs.forEach((b, k) => { const t = b.textContent, at = t.toLowerCase().indexOf(lq); if (at >= 0 && res.length < 200) res.push({ sec: i, blk: k, a: t.slice(Math.max(0, at - 20), at), m: t.slice(at, at + q.length), z: t.slice(at + q.length, at + q.length + 40) }); });
+  }
+  out.innerHTML = res.length ? `<p class="note">${res.length}${res.length >= 200 ? '곳 이상' : '곳'}에서 찾았습니다.</p>` + res.map(r => `<div class="item" data-sec="${r.sec}" data-blk="${r.blk}"><span>${esc(r.a)}<mark>${esc(r.m)}</mark>${esc(r.z)}</span></div>`).join('') : '<p class="note">찾는 말이 없습니다.</p>';
+}
+
+/* ---------- settings UI ---------- */
+const RANGES = { sSize: ['size', v => v + 'px'], sLh: ['lh', v => (+v).toFixed(2)], sLs: ['ls', v => (+v).toFixed(2)], sPara: ['para', v => (+v).toFixed(1)], sIndent: ['indent', v => v + '자'],
+  sMx: ['mx', v => v + 'px'], sMy: ['my', v => v + 'px'], sMaxw: ['maxw', v => v + 'px'], sZoom: ['pdfZoom', v => v + '%'] };
+function syncSetUI() {
+  $('#themes').innerHTML = Object.entries(THEMES).map(([k, [bg, fg, nm]]) => `<button data-theme-k="${k}" aria-pressed="${!S.bg && S.theme === k}" style="background:${bg};color:${fg}" aria-label="${nm} 배경">가</button>`).join('');
+  const [bg, fg] = S.bg && S.fg ? [S.bg, S.fg] : THEMES[S.theme]; $('#sBg').value = bg; $('#sFg').value = fg;
+  $('#sFont').innerHTML = [...FONTS, ...S.fonts.map(f => [f, f + ' (내 폰트)'])].map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join(''); $('#sFont').value = S.font;
+  for (const [id, [k, f]] of Object.entries(RANGES)) { const el = $('#' + id); el.value = S[k]; el.parentElement.querySelector('output').textContent = f(S[k]); }
+  $$('.seg[data-k]').forEach(g => $$('button', g).forEach(b => b.setAttribute('aria-pressed', String(S[g.dataset.k]) === b.dataset.v)));
+}
+function changed() { saveSet(); applyLook(); syncSetUI(); if (cur) cur.R.resize(); }
+async function restoreFonts() { for (const f of S.fonts) { try { const b = await DB.get('font:' + f); if (b) document.fonts.add(await new FontFace(f, await b.arrayBuffer()).load()); } catch (e) {} } }
+
+/* ---------- Google Drive ---------- */
+const GD = { token: null, exp: 0, path: [{ id: 'root', name: '내 드라이브' }], syncId: null };
+const G_CLIENT_ID = ''; // 구글 클라우드 콘솔에서 앱 등록 후 채움
+const G_SCOPE = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.appdata';
+const GAPI = 'https://www.googleapis.com/drive/v3/';
+function loadGIS() { return new Promise((res, rej) => { if (window.google?.accounts?.oauth2) return res(); const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = () => res(); s.onerror = () => rej(new Error('gis')); document.head.append(s); }); }
+async function gToken(force) {
+  if (!force && GD.token && Date.now() < GD.exp) return GD.token;
+  await loadGIS();
+  return new Promise((res, rej) => {
+    const c = google.accounts.oauth2.initTokenClient({ client_id: G_CLIENT_ID, scope: G_SCOPE,
+      callback: r => { if (r.error) return rej(new Error(r.error)); GD.token = r.access_token; GD.exp = Date.now() + (r.expires_in - 60) * 1000; res(GD.token); },
+      error_callback: e => rej(new Error(e.type || 'popup')) });
+    c.requestAccessToken({ prompt: '' });
+  });
+}
+async function gFetch(url, opt = {}, retry = true) {
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + await gToken() } });
+  if (r.status === 401 && retry) { await gToken(true); return gFetch(url, opt, false); }
+  if (!r.ok) throw new Error('드라이브 오류 ' + r.status);
+  return r;
+}
+async function gDownload(id, name, size) {
+  const r = await gFetch(`${GAPI}files/${id}?alt=media`), rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; toast(`${name} 받는 중 ${size ? Math.round(got / size * 100) + '%' : fsize(got)}`, 60000); }
+  $('#toast').hidden = true; return new Blob(parts);
+}
+async function gList(query) {
+  const here = GD.path[GD.path.length - 1];
+  $('#gCrumbs').innerHTML = query ? `<button data-crumb="${GD.path.length - 1}">← 폴더로 돌아가기</button>` : GD.path.map((p, i) => `<button data-crumb="${i}">${esc(p.name)}</button>`).join(' › ');
+  $('#gList').innerHTML = '<p class="note">불러오는 중…</p>';
+  const q = query ? `name contains '${query.replace(/['\\]/g, '\\$&')}' and trashed=false` : `'${here.id}' in parents and trashed=false`;
+  let files = [], tok = '';
+  do { const j = await (await gFetch(`${GAPI}files?q=${encodeURIComponent(q)}&fields=nextPageToken,files(id,name,mimeType,size,modifiedTime)&orderBy=folder,name&pageSize=500${tok ? '&pageToken=' + tok : ''}`)).json(); files.push(...j.files); tok = j.nextPageToken; } while (tok && files.length < 2000);
+  files = files.filter(f => f.mimeType === 'application/vnd.google-apps.folder' || EXT[extOf(f.name)]);
+  $('#gList').innerHTML = files.length ? files.map(f => f.mimeType.endsWith('folder') ? `<div class="item" data-folder="${f.id}" data-name="${esc(f.name)}">📁 ${esc(f.name)}</div>` : `<div class="item" data-gfile="${f.id}" data-name="${esc(f.name)}" data-size="${f.size || 0}"><span>${esc(f.name)}</span><small>${fsize(+f.size || 0)}</small></div>`).join('') : '<p class="note">열 수 있는 파일이 없습니다.</p>';
+}
+async function gConnect() {
+  if (!G_CLIENT_ID) { $('#gMsg').textContent = '구글 로그인은 아직 준비 중입니다. 앱 등록이 끝나면 이 버튼으로 바로 로그인됩니다.'; return; }
+  try { await gToken(true); $('#gSetup').hidden = true; $('#gBrowse').hidden = false; $('#btnSync').hidden = false; await gList(); gSync(); }
+  catch (e) { $('#gMsg').textContent = e.message === 'gis' ? '지금 이 화면에서는 구글 연결이 막혀 있습니다. 뷰어를 별도 주소에 올린 뒤에 연결할 수 있습니다.' : '로그인하지 못했습니다 (' + e.message + '). 잠시 뒤 다시 눌러 주세요.'; }
+}
+async function gSync(manual) {
+  if (!GD.token) { if (manual) toast('먼저 구글 드라이브를 연결해 주세요'); return; }
+  try {
+    if (!GD.syncId) { const j = await (await gFetch(`${GAPI}files?spaces=appDataFolder&q=${encodeURIComponent("name='seojae-sync.json'")}&fields=files(id)`)).json(); GD.syncId = j.files[0]?.id || null; }
+    let remote = []; if (GD.syncId) remote = (await (await gFetch(`${GAPI}files/${GD.syncId}?alt=media`)).json()).books || [];
+    for (const r of remote) { const l = B.find(b => b.id === r.id); if (!l) B.push(r); else if ((r.last || 0) > (l.last || 0)) Object.assign(l, r); }
+    ls.set('books', B); if (!cur) renderLib();
+    const body = JSON.stringify({ v: 1, t: Date.now(), books: B.filter(b => !b.sample) });
+    if (GD.syncId) await gFetch(`https://www.googleapis.com/upload/drive/v3/files/${GD.syncId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    else {
+      const fd = new FormData(); fd.append('metadata', new Blob([JSON.stringify({ name: 'seojae-sync.json', parents: ['appDataFolder'] })], { type: 'application/json' })); fd.append('file', new Blob([body], { type: 'application/json' }));
+      GD.syncId = (await (await gFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: fd })).json()).id;
+    }
+    if (manual) toast('읽은 위치를 동기화했습니다');
+  } catch (e) { if (manual) toast('동기화하지 못했습니다: ' + e.message); }
+}
+
+/* ---------- events ---------- */
+$('#btnOpen').onclick = () => $('#file').click();
+$('#file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+$('#q').oninput = renderLib;
+$('#sort').onchange = e => { S.sort = e.target.value; saveSet(); renderLib(); };
+$('#tabBooks').onclick = () => { $('#tabBooks').setAttribute('aria-selected', true); $('#tabLog').setAttribute('aria-selected', false); $('#list').hidden = $('#libTools').hidden = false; $('#log').hidden = true; };
+$('#tabLog').onclick = () => { $('#tabLog').setAttribute('aria-selected', true); $('#tabBooks').setAttribute('aria-selected', false); $('#list').hidden = $('#libTools').hidden = true; $('#log').hidden = false; renderLog(); };
+$('#list').onclick = e => {
+  const del = e.target.closest('[data-del]');
+  if (del) { if (del.classList.contains('sure')) removeBook(del.dataset.del); else { del.classList.add('sure'); del.textContent = '정말 삭제'; setTimeout(() => { del.classList.remove('sure'); del.textContent = '삭제'; }, 3000); } return; }
+  const row = e.target.closest('.book'); if (row) openBook(B.find(b => b.id === row.dataset.id));
+};
+$('#list').onkeydown = e => { if (e.key === 'Enter' && e.target.classList.contains('book')) e.target.click(); };
+$('#log').onclick = e => { const r = e.target.closest('.logrow'); const m = r && B.find(b => b.id === r.dataset.id && !b.deleted); if (m) openBook(m); else if (r) toast('서재에서 삭제된 책입니다'); };
+let dragN = 0;
+addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { dragN++; $('#drop').hidden = false; } });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('#drop').hidden = true; } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('#drop').hidden = true; if (e.dataTransfer?.files.length) { if (cur) closeBook(); addFiles([...e.dataTransfer.files]); } });
+
+$('#bBack').onclick = closeBook;
+$('#bPrev').onclick = () => cur.R.prev();
+$('#bNext').onclick = () => cur.R.next();
+$('#prog').onchange = e => cur.R.gotoPct(e.target.value / 1000);
+$('#bToc').onclick = () => { tocTab = 1; openSheet('#shToc'); renderToc(); };
+$('#tocTab1').onclick = () => { tocTab = 1; renderToc(); };
+$('#tocTab2').onclick = () => { tocTab = 2; renderToc(); };
+$('#bMark').onclick = addMark;
+$('#bFind').onclick = () => { openSheet('#shFind'); $('#findQ').focus(); };
+$('#bSet').onclick = () => { openSheet('#shSet'); syncSetUI(); };
+$('#bTts').onclick = ttsOpen;
+$('#findForm').onsubmit = e => { e.preventDefault(); const q = $('#findQ').value.trim(); if (q) findInBook(q); };
+document.addEventListener('click', e => { if (e.target.closest('[data-close]')) e.target.closest('.sheet').hidden = true; });
+$('#tocBody').onclick = async e => {
+  const un = e.target.closest('[data-unmark]'); if (un) { cur.m.marks.splice(+un.dataset.unmark, 1); saveBooks(); renderToc(); return; }
+  const it = e.target.closest('.item'); if (!it) return;
+  if (it.dataset.mark != null) { const p = cur.m.marks[+it.dataset.mark].pos; await (p.i != null ? cur.R.goto(p.i) : cur.R.goto(p.sec, p.blk)); }
+  else if (it.dataset.i != null) await cur.R.goto(+it.dataset.i);
+  else await cur.R.goto(+it.dataset.sec, +it.dataset.blk);
+  closeSheets(); showBars(false);
+};
+$('#findOut').onclick = async e => { const it = e.target.closest('.item'); if (it) { await cur.R.goto(+it.dataset.sec, +it.dataset.blk); closeSheets(); showBars(false); } };
+
+stage.addEventListener('click', async e => {
+  if (!cur) return;
+  if (String(getSelection()).length) return;
+  const sn = e.target.closest('[data-sec]'); if (sn && sn.closest('.secnav')) { +sn.dataset.sec > 0 ? Flow.nextSec() : Flow.prevSec(); return; }
+  const a = e.target.closest('a'); if (a) { if (a.dataset.link) { e.preventDefault(); const i = cur.book.spine?.indexOf(a.dataset.link); if (i >= 0) Flow.goto(i, 0); } return; }
+  if (!$$('.sheet').every(s => s.hidden)) { closeSheets(); return; }
+  if (T.on) { const b = e.target.closest('[data-k]'); if (b && cur.book.kind === 'flow') { ttsJump(+b.dataset.k); return; } }
+  const x = e.clientX / innerWidth, fwd = S.dir === 'rtl' ? x < 0.3 : x > 0.7, back = S.dir === 'rtl' ? x > 0.7 : x < 0.3;
+  if (!$('#top').hidden) { showBars(false); return; }
+  if (fwd) cur.R.next(); else if (back) cur.R.prev(); else if (!T.on) showBars(true);
+});
+let tx = 0, ty = 0;
+stage.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+stage.addEventListener('touchend', e => {
+  if (!cur || cur.R !== Flow || !Flow.paged()) return;
+  const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { (dx < 0) === (S.dir !== 'rtl') ? cur.R.next() : cur.R.prev(); }
+}, { passive: true });
+let wheelT = 0;
+stage.addEventListener('wheel', e => { if (!cur || cur.R !== Flow || !Flow.paged()) return; const now = Date.now(); if (now - wheelT < 220 || Math.abs(e.deltaY) < 8) return; wheelT = now; e.deltaY > 0 ? cur.R.next() : cur.R.prev(); }, { passive: true });
+stage.addEventListener('scroll', debounce(() => { if (cur && cur.R === Flow && !Flow.paged()) savePos(); }, 150), { passive: true });
+addEventListener('keydown', e => {
+  if (!cur || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const k = e.key;
+  if (k === 'Escape') { if (!$$('.sheet').every(s => s.hidden)) closeSheets(); else if ($('#top').hidden) showBars(true); else closeBook(); }
+  else if (k === 'ArrowRight') { S.dir === 'rtl' ? cur.R.prev() : cur.R.next(); }
+  else if (k === 'ArrowLeft') { S.dir === 'rtl' ? cur.R.next() : cur.R.prev(); }
+  else if (k === 'PageDown' || k === ' ' || k === 'ArrowDown' && Flow.paged() && cur.R === Flow) { e.preventDefault(); cur.R.next(); }
+  else if (k === 'PageUp' || k === 'ArrowUp' && Flow.paged() && cur.R === Flow) { e.preventDefault(); cur.R.prev(); }
+});
+addEventListener('resize', debounce(() => { if (cur) cur.R.resize(); }, 200));
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (cur) { savePos(); ls.set('books', B); } } else if (cur && +S.awake) setWake(true); });
+addEventListener('pagehide', () => { if (cur) { savePos(); endSession(); ls.set('books', B); } });
+
+// settings
+$('#themes').onclick = e => { const b = e.target.closest('[data-theme-k]'); if (b) { S.theme = b.dataset.themeK; S.bg = S.fg = ''; changed(); } };
+$('#sBg').oninput = $('#sFg').oninput = () => { S.bg = $('#sBg').value; S.fg = $('#sFg').value; saveSet(); applyLook(); };
+$('#sColorOff').onclick = () => { S.bg = S.fg = ''; changed(); };
+$('#sFont').onchange = e => { S.font = e.target.value; changed(); document.fonts.ready.then(() => cur?.R.resize()); };
+$('#sFontAdd').onclick = () => $('#fontFile').click();
+$('#fontFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const name = f.name.replace(/\.[^.]+$/, '').replace(/["\\]/g, '');
+  try { document.fonts.add(await new FontFace(name, await f.arrayBuffer()).load()); await DB.set('font:' + name, f); if (!S.fonts.includes(name)) S.fonts.push(name); S.font = name; changed(); toast(name + ' 폰트를 추가했습니다'); }
+  catch (err) { toast('폰트 파일을 읽지 못했습니다'); }
+};
+for (const [id, [k]] of Object.entries(RANGES)) $('#' + id).oninput = e => { S[k] = +e.target.value; saveSet(); applyLook(); syncSetUI(); relayoutLater(); };
+const relayoutLater = debounce(() => cur?.R.resize(), 150);
+$('#shSet').addEventListener('click', e => { const b = e.target.closest('.seg[data-k] button'); if (!b) return; const k = b.parentElement.dataset.k, v = b.dataset.v; S[k] = /^\d+$/.test(v) ? +v : v; changed(); if (k === 'awake') setWake(!!+S.awake); });
+$('#sEnc').onchange = async e => { const m = cur.m; m.enc = e.target.value; saveBooks(); const pos = cur.R.pos(); cur.book = await loadBook(m, await DB.get('f:' + m.id)); await Flow.open(pos); };
+$('#sFull').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => toast('이 화면에서는 전체 화면을 쓸 수 없습니다')); };
+
+// tts
+$('#tRate').innerHTML = [0.7, 0.85, 1, 1.15, 1.3, 1.5, 1.75, 2, 2.5, 3].map(r => `<option value="${r}">${r}배속</option>`).join('');
+$('#tRate').value = S.ttsRate; if (!$('#tRate').value) $('#tRate').value = '1';
+$('#tRate').onchange = e => { S.ttsRate = +e.target.value; saveSet(); if (T.playing) ttsJump(T.k); };
+$('#tVoice').onchange = e => { S.ttsVoice = e.target.value; saveSet(); if (T.playing) ttsJump(T.k); };
+$('#tPlay').onclick = () => T.playing ? ttsPause() : ttsPlay();
+$('#tPrev').onclick = () => ttsJump(T.k - 1);
+$('#tNext').onclick = () => ttsJump(T.k + 1);
+$('#tStop').onclick = ttsStop;
+$('#tSleep').onchange = e => { clearTimeout(T.sleep); const m = +e.target.value; if (m) T.sleep = setTimeout(() => { ttsPause(); $('#tSleep').value = '0'; toast('타이머가 끝나 멈췄습니다'); }, m * 60000); };
+if (synth) synth.onvoiceschanged = loadVoices;
+
+// drive
+$('#btnDrive').onclick = () => { openSheet('#shDrive'); if (GD.token) { $('#gSetup').hidden = true; $('#gBrowse').hidden = false; } };
+$('#gConnect').onclick = gConnect;
+$('#btnSync').onclick = () => gSync(true);
+$('#gFind').onsubmit = e => { e.preventDefault(); const q = $('#gQ').value.trim(); gList(q || undefined).catch(err => toast(err.message)); };
+$('#gCrumbs').onclick = e => { const b = e.target.closest('[data-crumb]'); if (b) { GD.path.length = +b.dataset.crumb + 1; $('#gQ').value = ''; gList().catch(err => toast(err.message)); } };
+$('#gList').onclick = async e => {
+  const f = e.target.closest('[data-folder]'); if (f) { GD.path.push({ id: f.dataset.folder, name: f.dataset.name }); gList().catch(err => toast(err.message)); return; }
+  const g = e.target.closest('[data-gfile]'); if (!g) return;
+  try { const blob = await gDownload(g.dataset.gfile, g.dataset.name, +g.dataset.size); const m = await addFile(blob, g.dataset.name, { driveId: g.dataset.gfile }); closeSheets(); openBook(m); }
+  catch (err) { toast('받지 못했습니다: ' + err.message); }
+};
+
+/* ---------- start ---------- */
+const SAMPLE = `서재 뷰어 사용 안내
+
+제 1 장 파일 열기
+서재 화면에서 파일 열기를 누르거나, PC에서는 창 위로 파일을 끌어다 놓으면 책이 추가됩니다.
+읽을 수 있는 형식은 TXT, EPUB, PDF, 사진(JPG·PNG·GIF·WEBP), 만화 묶음(ZIP·CBZ), HTML, 마크다운, 워드(DOCX) 본문입니다.
+TXT 파일은 UTF-8과 EUC-KR(CP949)을 스스로 가려냅니다. 글자가 깨지면 보기 설정에서 텍스트 인코딩을 직접 고를 수 있습니다.
+한 번 연 책은 이 기기에 저장되어, 다음에는 서재에서 바로 열 수 있습니다.
+
+제 2 장 넘기기
+화면 오른쪽을 누르면 다음 쪽, 왼쪽을 누르면 이전 쪽으로 갑니다. 가운데를 누르면 위아래 메뉴가 나타납니다.
+PC에서는 방향키, 스페이스, 페이지 업·다운, 마우스 휠로 넘깁니다.
+아래쪽 막대를 끌면 책의 원하는 지점으로 한 번에 이동합니다.
+읽던 위치는 저절로 저장되어 다시 열면 그 자리에서 이어집니다.
+
+제 3 장 보기 설정
+설정에서 배경색, 글꼴, 글자 크기, 굵기, 줄 간격, 자간, 문단 간격, 들여쓰기, 정렬, 여백을 바꿀 수 있습니다.
+넘김 방식은 책처럼 넘기는 페이지와 위아래로 내리는 스크롤 중에서 고릅니다. 화면이 넓으면 두 쪽 보기가 켜집니다.
+가지고 있는 폰트 파일(TTF·OTF)을 내 폰트 추가로 넣어 쓸 수도 있습니다.
+
+제 4 장 듣기
+위쪽 메뉴의 듣기를 누르면 지금 보이는 문단부터 소리 내어 읽습니다. 읽는 문단이 표시되고 쪽도 따라 넘어갑니다.
+음성은 기기에 들어 있는 것을 씁니다. 갤럭시에서는 휴대폰 설정의 글자 읽어주기 기본 엔진을 삼성 TTS로 두면 삼성 음성으로 읽습니다.
+속도 조절, 문단 건너뛰기, 취침 타이머가 있고, 듣는 도중 다른 문단을 누르면 그 문단부터 읽습니다.
+
+제 5 장 목차, 책갈피, 찾기
+목차는 EPUB에 들어 있는 것을 쓰고, TXT는 "제 12 화"나 "3장" 같은 줄을 찾아 스스로 만듭니다.
+책갈피 추가를 누르면 지금 위치가 저장되고, 목차 화면의 책갈피 탭에서 다시 찾아갑니다.
+찾기는 책 전체에서 낱말을 찾아 해당 문단으로 이동합니다.
+
+제 6 장 읽은 기록
+서재의 읽은 기록 탭에는 언제 어떤 책을 몇 분 동안 어디까지 읽었는지가 날짜별로 남습니다.
+`;
+(async function start() {
+  await DB.open(); await restoreFonts();
+  if (!B.length) await addFile(new Blob([SAMPLE]), '서재 뷰어 사용 안내.txt', { sample: true });
+  $('#sort').value = S.sort; applyLook(); renderLib(); showBars(false); loadVoices();
+})();
+</script>
+</body>
+</html>
