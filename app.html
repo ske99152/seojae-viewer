@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>서재 뷰어 앱 받기</title>
+<style>body{font-family:system-ui,sans-serif;max-width:440px;margin:60px auto;padding:0 20px;color:#1b2226;line-height:1.6}h1{font-size:22px}a.btn{display:block;margin:24px 0;padding:16px;border-radius:12px;background:#0f6b73;color:#fff;text-decoration:none;font-weight:600;font-size:18px;text-align:center}p,li{font-size:15px}small{color:#647078}</style></head><body>
+<h1>서재 뷰어 앱 받기</h1>
+<p id="v">최신 버전을 확인하는 중…</p>
+<a class="btn" id="dl" hidden>설치 파일 받기</a>
+<ol><li>위 버튼을 눌러 파일을 받습니다.</li><li>받은 파일을 열고, 처음이면 "출처를 알 수 없는 앱 설치"를 허용합니다.</li><li>이미 설치되어 있으면 그대로 덮어 설치됩니다. 책과 읽은 기록은 남습니다.</li></ol>
+<p><small>버튼이 안 나오면 <a href="https://github.com/ske99152/seojae-viewer/releases">릴리스 목록</a>에서 맨 위 파일을 받으세요.</small></p>
+<script>
+fetch('https://api.github.com/repos/ske99152/seojae-viewer/releases/latest', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+  var a = j.assets && j.assets[0]; if (!a) throw 0;
+  document.getElementById('v').textContent = '최신 버전: ' + j.tag_name + ' (' + new Date(j.published_at).toLocaleString('ko-KR') + ')';
+  var b = document.getElementById('dl'); b.href = a.browser_download_url; b.textContent = a.name + ' 받기'; b.hidden = false;
+}).catch(function () { document.getElementById('v').textContent = '버전 정보를 불러오지 못했습니다. 아래 릴리스 목록 링크를 이용해 주세요.'; });
+</script></body></html>

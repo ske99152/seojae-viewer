@@ -36,5 +36,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk seojae.apk
-          gh release create "v${{ github.run_number }}" seojae.apk --title "서재 뷰어 앱 v${{ github.run_number }}" --notes "안드로이드 설치 파일"
+          cp android/app/build/outputs/apk/release/app-release.apk "seojae-v${{ github.run_number }}.apk"
+          gh release create "v${{ github.run_number }}" "seojae-v${{ github.run_number }}.apk" --title "서재 뷰어 앱 v${{ github.run_number }}" --notes "안드로이드 설치 파일"
