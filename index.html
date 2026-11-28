@@ -47,6 +47,11 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
 .bar i{display:block;height:100%;background:var(--accent)}
 .book .del{font-size:12px;padding:4px 8px;color:var(--muted)}
 .book .del.sure{color:var(--warn);border-color:var(--warn)}
+.book.vol{padding-left:22px;background:color-mix(in srgb,var(--line) 30%,transparent)}
+.book .exp{font-size:12px;padding:4px 8px;color:var(--muted)}
+#cont{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin:10px 0 0;padding:12px 14px;border-color:var(--accent)}
+#cont b{display:block;overflow-wrap:anywhere}#cont small{color:var(--muted)}#cont .go{margin-left:auto;color:var(--accent);font-weight:600;white-space:nowrap}
+#nextBtn{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);z-index:7;max-width:90%;box-shadow:0 4px 18px rgba(0,0,0,.35)}
 .empty{color:var(--muted);padding:28px 4px}
 .day{font-size:12px;color:var(--muted);padding:14px 4px 4px;font-weight:600}
 .logrow{display:flex;gap:10px;padding:7px 4px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer}
@@ -137,6 +142,7 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
     <button role="tab" id="tabBooks" aria-selected="true">책 목록</button>
     <button role="tab" id="tabLog" aria-selected="false">읽은 기록</button>
   </div>
+  <button id="cont" hidden></button>
   <div class="tools" id="libTools">
     <input type="search" id="q" placeholder="제목 검색" aria-label="제목 검색">
     <select id="sort" aria-label="정렬">
@@ -171,6 +177,8 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
     <button id="bNext" aria-label="다음">›</button>
   </div>
 
+  <button class="primary" id="nextBtn" hidden></button>
+
   <div class="rbar" id="ttsbar" hidden>
     <button id="tPrev" aria-label="이전 문단">⏮</button>
     <button id="tPlay" class="primary">일시정지</button>
@@ -199,6 +207,11 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
   <aside class="sheet" id="shSet" hidden>
     <div class="hd"><h2>보기 설정</h2><button class="ghost" data-close>닫기</button></div>
     <div class="bd">
+      <div class="grp">설정 묶음</div>
+      <div class="seg" id="presets"></div>
+      <form id="presetForm" style="display:flex;gap:8px;margin-top:8px"><input type="text" id="presetName" placeholder="이름 (예: 잠자리)" aria-label="설정 묶음 이름" style="flex:1"><button>지금 설정 저장</button></form>
+      <p class="note">배경·글꼴·여백 같은 보기 설정을 이름 붙여 저장해 두고 한 번에 바꿉니다. 같은 이름으로 저장하면 덮어씁니다.</p>
+
       <div class="grp">배경</div>
       <div class="sw" id="themes"></div>
       <div class="row"><label for="sBg">직접 고르기</label><div style="display:flex;gap:8px;align-items:center"><input type="color" id="sBg" aria-label="배경색"><input type="color" id="sFg" aria-label="글자색"><button id="sColorOff" style="font-size:12px;padding:4px 8px">해제</button></div><span></span></div>
@@ -261,6 +274,7 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
     <div id="gBrowse" hidden>
       <form id="gFind" style="display:flex;gap:8px"><input type="search" id="gQ" placeholder="드라이브에서 파일 이름 검색" style="flex:1"><button>검색</button></form>
       <div class="crumbs" id="gCrumbs"></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:8px"><button id="gSetFolder" style="font-size:13px">이 폴더를 서재 폴더로 지정</button><span class="note" id="gFolderNow" style="margin:0"></span></div>
       <div id="gList"></div>
     </div>
   </div>
@@ -307,7 +321,8 @@ const DB = {
 };
 
 const DEF = { font: 'Noto Serif KR', size: 19, lh: 1.8, ls: 0, para: 0.6, indent: 1, align: 'justify', weight: 400,
-  mx: 24, my: 36, maxw: 720, mode: 'page', two: 'auto', anim: 1, theme: 'paper', bg: '', fg: '',
+  mx: 24, my: 36, maxw: 720, mode: 'page', two: 'auto', anim: 1, theme: 'auto', bg: '', fg: '',
+  presets: [{ name: '낮', v: { theme: 'paper', bg: '', fg: '' } }, { name: '밤', v: { theme: 'dark', bg: '', fg: '' } }], gFolder: null,
   dir: 'ltr', awake: 1, imgFit: 'width', pdfZoom: 100, pdfInvert: 0,
   ttsVoice: '', ttsRate: 1, ttsDlg: 1, ttsVoice2: '', ttsPitch: 1, ttsPitch2: 1.12, ttsGap: 350, volKeys: 1, sort: 'recent', fonts: [] };
 const S = Object.assign({}, DEF, ls.get('set', {}));
@@ -315,6 +330,12 @@ const saveSet = debounce(() => ls.set('set', S), 200);
 let B = ls.get('books', []);
 const saveBooks = debounce(() => ls.set('books', B), 300);
 let LOG = ls.get('log', []);
+// 이 기기에 파일이 실제로 들어 있는 책 (읽은 위치는 기기끼리 맞추지만 파일은 기기마다 따로 받는다)
+const HAVE = new Set(ls.get('have', null) || B.filter(b => !b.deleted).map(b => b.id));
+const saveHave = () => ls.set('have', [...HAVE]);
+const LOOK = ['font', 'size', 'lh', 'ls', 'para', 'indent', 'align', 'weight', 'mx', 'my', 'maxw', 'mode', 'two', 'theme', 'bg', 'fg'];
+const darkMq = window.matchMedia('(prefers-color-scheme: dark)');
+const themeKey = () => S.theme === 'auto' ? (darkMq.matches ? 'dark' : 'paper') : (THEMES[S.theme] ? S.theme : 'paper');
 
 const THEMES = { paper: ['#fbfaf7', '#22252a', '흰'], sepia: ['#f1e7d0', '#3b2f20', '미색'], gray: ['#e2e5e7', '#1f2328', '회'],
   green: ['#d6e7d3', '#1e2b1f', '녹'], dark: ['#1e2126', '#c9ccd1', '어둠'], black: ['#000000', '#9a9da2', '검정'] };
@@ -352,7 +373,7 @@ async function addFile(blob, name, extra = {}) {
   let m = B.find(b => b.id === id);
   if (!m) { m = { id, name, type, size: blob.size, added: Date.now(), last: 0, pct: 0, pos: null, marks: [] }; B.push(m); }
   delete m.deleted; Object.assign(m, extra, { type, size: blob.size });
-  await DB.set('f:' + id, blob);
+  await DB.set('f:' + id, blob); HAVE.add(id); saveHave();
   saveBooks(); renderLib();
   return m;
 }
@@ -364,19 +385,58 @@ async function addFiles(files) {
   }
   if (last && files.length === 1) openBook(last);
 }
-function renderLib() {
-  const q = $('#q').value.trim().toLowerCase();
-  let arr = B.filter(b => !b.deleted && (!q || b.name.toLowerCase().includes(q)));
-  const k = S.sort;
-  arr.sort(k === 'name' ? (a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }) : k === 'added' ? (a, b) => b.added - a.added : (a, b) => (b.last || b.added) - (a.last || a.added));
-  $('#list').innerHTML = arr.length ? arr.map(b => `
-    <div class="book" data-id="${esc(b.id)}" tabindex="0" role="button">
+// "묵향 5권.epub" → { s: '묵향', v: 5 }. 같은 s가 둘 이상이면 시리즈로 묶는다
+function seriesOf(name) {
+  const m = name.replace(/\.[^.]+$/, '').trim().match(/^(.*?\S)[\s._\-\[\(]*(?:제\s*)?(\d{1,4})\s*(?:권|화|부|편|집|회)?[\]\)\s]*$/);
+  return m && !/^\d+$/.test(m[1]) ? { s: m[1].replace(/[\s._\-]+$/, ''), v: +m[2] } : null;
+}
+function seriesBooks(m) {
+  const k = seriesOf(m.name); if (!k) return [];
+  return B.filter(b => !b.deleted && seriesOf(b.name)?.s === k.s).sort((a, b) => seriesOf(a.name).v - seriesOf(b.name).v);
+}
+function nextInSeries(m) { const l = seriesBooks(m), i = l.indexOf(m); return i >= 0 ? l[i + 1] || null : null; }
+const openSeries = new Set();
+function bookRow(b, vol) {
+  return `
+    <div class="book${vol ? ' vol' : ''}" data-id="${esc(b.id)}" tabindex="0" role="button">
       <div class="chip">${esc(b.type === 'zip' ? '만화' : b.type === 'img' ? '사진' : b.type)}</div>
       <div><div class="nm">${esc(b.name)}</div>
-        <div class="sub"><span>${Math.round((b.pct || 0) * 100)}%</span><span>${ago(b.last)}</span><span>${fsize(b.size)}</span>${b.driveId ? '<span>드라이브</span>' : ''}${b.sample ? '<span>예시</span>' : ''}</div>
+        <div class="sub"><span>${Math.round((b.pct || 0) * 100)}%</span><span>${ago(b.last)}</span><span>${fsize(b.size)}</span>${b.driveId ? `<span>${HAVE.has(b.id) ? '드라이브' : '드라이브 · 받기 전'}</span>` : HAVE.has(b.id) ? '' : '<span>이 기기에 파일 없음</span>'}${b.sample ? '<span>예시</span>' : ''}</div>
         <div class="bar"><i style="width:${(b.pct || 0) * 100}%"></i></div></div>
       <button class="del" data-del="${esc(b.id)}">삭제</button>
-    </div>`).join('') : `<p class="empty">${q ? '검색 결과가 없습니다.' : '책이 없습니다. 파일 열기를 누르거나 창에 파일을 끌어다 놓으세요.'}</p>`;
+    </div>`;
+}
+// 시리즈에서 이어 읽을 권: 읽던 권 → 아직 안 읽은 첫 권 → 첫 권
+function seriesPick(items) {
+  return [...items].filter(b => b.last && (b.pct || 0) < 1).sort((a, b) => b.last - a.last)[0] || items.find(b => (b.pct || 0) < 1) || items[0];
+}
+function renderLib() {
+  const q = $('#q').value.trim().toLowerCase();
+  const arr = B.filter(b => !b.deleted && (!q || b.name.toLowerCase().includes(q)));
+  const groups = new Map(), entries = [];
+  for (const b of arr) { const k = seriesOf(b.name); if (k) { if (!groups.has(k.s)) groups.set(k.s, []); groups.get(k.s).push(b); } }
+  for (const b of arr) {
+    const k = seriesOf(b.name), g = k && groups.get(k.s);
+    if (g && g.length > 1) { if (g[0] === b) { g.sort((x, y) => seriesOf(x.name).v - seriesOf(y.name).v); entries.push({ name: k.s, items: g, last: Math.max(...g.map(x => x.last || 0)), added: Math.max(...g.map(x => x.added || 0)) }); } }
+    else entries.push({ name: b.name, b, last: b.last || 0, added: b.added || 0 });
+  }
+  const k = S.sort;
+  entries.sort(k === 'name' ? (a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }) : k === 'added' ? (a, b) => b.added - a.added : (a, b) => (b.last || b.added) - (a.last || a.added));
+  $('#list').innerHTML = entries.length ? entries.map(e => {
+    if (e.b) return bookRow(e.b);
+    const done = e.items.filter(x => (x.pct || 0) >= 1).length, pick = seriesPick(e.items), open = openSeries.has(e.name) || !!q;
+    return `
+    <div class="book" data-series="${esc(e.name)}" tabindex="0" role="button">
+      <div class="chip">시리즈</div>
+      <div><div class="nm">${esc(e.name)}</div>
+        <div class="sub"><span>${e.items.length}권 중 ${done}권 읽음</span><span>${done === e.items.length ? '모두 읽음' : `이어 읽기: ${seriesOf(pick.name).v}권 ${Math.round((pick.pct || 0) * 100)}%`}</span><span>${ago(e.last)}</span></div>
+        <div class="bar"><i style="width:${e.items.reduce((t, x) => t + (x.pct || 0), 0) / e.items.length * 100}%"></i></div></div>
+      <button class="exp" data-exp="${esc(e.name)}">${open ? '접기' : '권 목록'}</button>
+    </div>` + (open ? e.items.map(x => bookRow(x, true)).join('') : '');
+  }).join('') : `<p class="empty">${q ? '검색 결과가 없습니다.' : '책이 없습니다. 파일 열기를 누르거나 창에 파일을 끌어다 놓으세요.'}</p>`;
+  const last = B.filter(b => !b.deleted && b.last && (b.pct || 0) < 1).sort((a, b) => b.last - a.last)[0], c = $('#cont');
+  c.hidden = !last;
+  if (last) { c.dataset.id = last.id; c.innerHTML = `<span><small>읽던 책</small><b>${esc(last.name)}</b></span><span class="go">${Math.round((last.pct || 0) * 100)}% · 이어 읽기</span>`; }
 }
 function renderLog() {
   if (!LOG.length) { $('#log').innerHTML = '<p class="empty">아직 읽은 기록이 없습니다. 책을 읽고 닫으면 여기에 남습니다.</p>'; return; }
@@ -391,7 +451,7 @@ function renderLog() {
 }
 async function removeBook(id) {
   const m = B.find(b => b.id === id); if (!m) return;
-  m.deleted = Date.now(); m.last = Date.now(); await DB.del('f:' + id); saveBooks(); renderLib();
+  m.deleted = Date.now(); m.last = Date.now(); await DB.del('f:' + id); HAVE.delete(id); saveHave(); saveBooks(); renderLib();
 }
 
 /* ---------- text decoding ---------- */
@@ -519,7 +579,7 @@ let cur = null;      // { m, book, R }  R = active reader impl
 let session = null, wake = null;
 
 function applyLook() {
-  const [bg, fg] = S.bg && S.fg ? [S.bg, S.fg] : THEMES[S.theme] || THEMES.paper;
+  const [bg, fg] = S.bg && S.fg ? [S.bg, S.fg] : THEMES[themeKey()];
   const st = document.documentElement.style;
   st.setProperty('--rbg', bg); st.setProperty('--rfg', fg);
   st.setProperty('--rfont', `"${S.font}", "Noto Serif KR", serif`); st.setProperty('--rsize', S.size + 'px');
@@ -539,7 +599,7 @@ function openSheet(id) { closeSheets(); $(id).hidden = false; }
 
 async function openBook(m) {
   let blob = await DB.get('f:' + m.id);
-  if (!blob && m.driveId) { try { blob = await gDownload(m.driveId, m.name, m.size); await DB.set('f:' + m.id, blob); } catch (e) { toast('드라이브에서 받지 못했습니다. 구글 드라이브를 먼저 연결해 주세요'); return; } }
+  if (!blob && m.driveId) { try { blob = await gDownload(m.driveId, m.name, m.size); await DB.set('f:' + m.id, blob); HAVE.add(m.id); saveHave(); } catch (e) { toast('드라이브에서 받지 못했습니다. 구글 드라이브를 먼저 연결해 주세요'); return; } }
   if (!blob) { toast('이 기기에는 파일이 없습니다. 같은 파일을 다시 열면 읽던 곳에서 이어집니다'); return; }
   toast('여는 중…', 60000);
   try {
@@ -559,6 +619,13 @@ async function openBook(m) {
     $('#toast').hidden = true;
   } catch (e) { console.error(e); cur = null; $('#reader').hidden = true; $('#lib').hidden = false; toast('파일을 열지 못했습니다: ' + (e.message || e), 5000); }
 }
+// 책 끝: 같은 시리즈의 다음 권이 있으면 바로 열 수 있게 한다
+function atEnd() {
+  const nx = nextInSeries(cur.m), b = $('#nextBtn');
+  if (!nx) { toast('마지막입니다'); return; }
+  b.textContent = '다음 권 열기 · ' + nx.name; b.dataset.id = nx.id; b.hidden = false;
+  clearTimeout(atEnd.t); atEnd.t = setTimeout(() => b.hidden = true, 9000);
+}
 function savePos() {
   if (!cur) return;
   const { m, R } = cur; m.pos = R.pos(); m.pct = clamp(R.pct(), 0, 1); m.last = Date.now(); saveBooks();
@@ -573,7 +640,7 @@ function endSession() {
 }
 function closeBook() {
   if (!cur) return;
-  ttsStop(); savePos(); endSession(); cur.R.close(); cur.book.close(); cur = null; setWake(false); syncVolKeys();
+  ttsStop(); savePos(); endSession(); $('#nextBtn').hidden = true; cur.R.close(); cur.book.close(); cur = null; setWake(false); syncVolKeys();
   ls.set('books', B);
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('#reader').hidden = true; $('#lib').hidden = false; renderLib(); renderLog(); gSync();
@@ -644,7 +711,7 @@ const Flow = {
     else { if (stage.scrollTop <= 2) return this.prevSec(); stage.scrollBy(0, -stage.clientHeight * 0.9); }
     savePos();
   },
-  async nextSec() { if (this.sec < cur.book.sections.length - 1) { stage.scrollTop = 0; await this.show(this.sec + 1, 'start'); return true; } toast('마지막입니다'); return false; },
+  async nextSec() { if (this.sec < cur.book.sections.length - 1) { stage.scrollTop = 0; await this.show(this.sec + 1, 'start'); return true; } atEnd(); return false; },
   async prevSec() { if (this.sec > 0) await this.show(this.sec - 1, 'end'); else toast('처음입니다'); },
   frac() { return this.paged() ? this.page / this.pages : stage.scrollTop / Math.max(1, stage.scrollHeight - stage.clientHeight) * (1 - stage.clientHeight / Math.max(stage.clientHeight, stage.scrollHeight)); },
   pct() {
@@ -675,7 +742,7 @@ const Flow = {
     savePos();
   },
   ttsClear() { $$('.tts-on', flow).forEach(e => e.classList.remove('tts-on')); },
-  async ttsNext() { return this.nextSec(); }
+  async ttsNext() { if (this.sec < cur.book.sections.length - 1) { stage.scrollTop = 0; await this.show(this.sec + 1, 'start'); return true; } return false; }
 };
 
 /* ---------- list reader (pdf pages, images) ---------- */
@@ -733,7 +800,7 @@ const List = {
   }, 80),
   go(k) { this.i = clamp(k, 0, this.n - 1); const d = this.items[this.i]; stage.scrollTop += d.getBoundingClientRect().top - stage.getBoundingClientRect().top; savePos(); },
   screenMode() { return cur.book.kind === 'img' && S.imgFit === 'screen'; },
-  async next() { if (this.screenMode()) { if (this.i < this.n - 1) this.go(this.i + 1); else toast('마지막입니다'); } else { if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4) toast('마지막입니다'); stage.scrollBy(0, stage.clientHeight * 0.9); } },
+  async next() { if (this.screenMode()) { if (this.i < this.n - 1) this.go(this.i + 1); else atEnd(); } else { if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4) atEnd(); stage.scrollBy(0, stage.clientHeight * 0.9); } },
   async prev() { if (this.screenMode()) { if (this.i > 0) this.go(this.i - 1); else toast('처음입니다'); } else stage.scrollBy(0, -stage.clientHeight * 0.9); },
   pct() { return this.n <= 1 ? (this.n ? 1 : 0) : this.i / (this.n - 1); },
   pos() { return { i: this.i }; },
@@ -796,7 +863,11 @@ function speak(text, dlg) {
 async function ttsRun() {
   const my = ++T.run, R = cur.R;
   while (T.playing && my === T.run && cur) {
-    if (T.k >= R.ttsCount()) { if (!(await R.ttsNext())) { ttsStop(); toast('끝까지 읽었습니다'); return; } if (my !== T.run) return; T.k = 0; T.s = 0; continue; }
+    if (T.k >= R.ttsCount()) { if (!(await R.ttsNext())) {
+      const nx = nextInSeries(cur.m);
+      if (nx && HAVE.has(nx.id)) { T.chain = true; ttsStop(); closeBook(); await openBook(nx); T.chain = false; if (cur) ttsOpen(); else if (NATIVE) { NATIVE.ttsEnd(); T.live = false; } return; }
+      ttsStop(); toast(nx ? '끝까지 읽었습니다. 다음 권은 아직 받지 않았습니다' : '끝까지 읽었습니다'); return;
+    } if (my !== T.run) return; T.k = 0; T.s = 0; continue; }
     const text = (await R.ttsText(T.k)).trim(); if (my !== T.run) return;
     if (text) {
       R.ttsShow(T.k); const ss = ttsUnits(text); for (; T.s < ss.length; T.s++) { await speak(ss[T.s].t, ss[T.s].d); if (!T.playing || my !== T.run) return; }
@@ -806,8 +877,8 @@ async function ttsRun() {
     T.s = 0; T.k++;
   }
 }
-function ttsPlay() { T.playing = true; $('#tPlay').textContent = '일시정지'; setWake(true); if (NATIVE) NATIVE.ttsStart(cur.m.name); syncVolKeys(); ttsRun(); }
-function ttsPause() { T.playing = false; T.run++; ttsCancel(); if (NATIVE) NATIVE.ttsEnd(); syncVolKeys(); $('#tPlay').textContent = '이어 듣기'; }
+function ttsPlay() { T.playing = true; $('#tPlay').textContent = '일시정지'; setWake(true); if (NATIVE && !T.live) { NATIVE.ttsStart(cur.m.name); T.live = true; } syncVolKeys(); ttsRun(); }
+function ttsPause() { T.playing = false; T.run++; ttsCancel(); if (NATIVE) { NATIVE.ttsEnd(); T.live = false; } syncVolKeys(); $('#tPlay').textContent = '이어 듣기'; }
 function ttsJump(k) { if (!T.on) return; T.run++; ttsCancel(); T.k = clamp(k, 0, Math.max(0, cur.R.ttsCount() - 1)); T.s = 0; ttsPlay(); }
 function ttsOpen() {
   if (!synth && !NATIVE) { toast('이 브라우저에는 읽어 주는 음성이 없습니다'); return; }
@@ -815,7 +886,7 @@ function ttsOpen() {
   loadVoices(); T.on = true; T.k = cur.R.ttsStart(); T.s = 0; showBars(false); closeSheets(); $('#ttsbar').hidden = false; ttsPlay();
 }
 function ttsStop() {
-  if (!T.on) return; T.on = false; T.playing = false; T.run++; if (NATIVE) { ttsCancel(); NATIVE.ttsEnd(); } else synth?.cancel(); clearTimeout(T.sleep); $('#tSleep').value = '0';
+  if (!T.on) return; T.on = false; T.playing = false; T.run++; if (NATIVE) { ttsCancel(); if (!T.chain) { NATIVE.ttsEnd(); T.live = false; } } else synth?.cancel(); clearTimeout(T.sleep); $('#tSleep').value = '0';
   $('#ttsbar').hidden = true; cur?.R.ttsClear(); setWake(!!+S.awake && !!cur); syncVolKeys();
 }
 
@@ -861,8 +932,9 @@ const RANGES = { sSize: ['size', v => v + 'px'], sLh: ['lh', v => (+v).toFixed(2
   sPitch: ['ttsPitch', v => (+v).toFixed(2)], sPitch2: ['ttsPitch2', v => (+v).toFixed(2)], sGap: ['ttsGap', v => (v / 1000).toFixed(2) + '초'],
   sMx: ['mx', v => v + 'px'], sMy: ['my', v => v + 'px'], sMaxw: ['maxw', v => v + 'px'], sZoom: ['pdfZoom', v => v + '%'] };
 function syncSetUI() {
-  $('#themes').innerHTML = Object.entries(THEMES).map(([k, [bg, fg, nm]]) => `<button data-theme-k="${k}" aria-pressed="${!S.bg && S.theme === k}" style="background:${bg};color:${fg}" aria-label="${nm} 배경">가</button>`).join('');
-  const [bg, fg] = S.bg && S.fg ? [S.bg, S.fg] : THEMES[S.theme]; $('#sBg').value = bg; $('#sFg').value = fg;
+  $('#themes').innerHTML = `<button data-theme-k="auto" aria-pressed="${!S.bg && S.theme === 'auto'}" style="background:linear-gradient(135deg,#fbfaf7 50%,#1e2126 50%);color:#7a8087;font-size:11px" aria-label="폰 화면 모드를 따라가는 자동 배경">자동</button>` + Object.entries(THEMES).map(([k, [bg, fg, nm]]) => `<button data-theme-k="${k}" aria-pressed="${!S.bg && S.theme === k}" style="background:${bg};color:${fg}" aria-label="${nm} 배경">가</button>`).join('');
+  const [bg, fg] = S.bg && S.fg ? [S.bg, S.fg] : THEMES[themeKey()]; $('#sBg').value = bg; $('#sFg').value = fg;
+  $('#presets').innerHTML = S.presets.map((p, i) => `<button data-preset="${i}">${esc(p.name)}</button><button class="ghost" data-preset-del="${i}" aria-label="${esc(p.name)} 묶음 지우기" style="padding:5px 6px;margin-right:6px">×</button>`).join('') || '<span class="note">저장한 묶음이 없습니다.</span>';
   $('#sFont').innerHTML = [...FONTS, ...S.fonts.map(f => [f, f + ' (내 폰트)'])].map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join(''); $('#sFont').value = S.font;
   for (const [id, [k, f]] of Object.entries(RANGES)) { const el = $('#' + id); el.value = S[k]; el.parentElement.querySelector('output').textContent = f(S[k]); }
   $('#sVoice2').value = S.ttsVoice2; if ($('#sVoice2').value !== S.ttsVoice2) $('#sVoice2').value = '';
@@ -912,13 +984,35 @@ async function gList(query) {
   files = files.filter(f => f.mimeType === 'application/vnd.google-apps.folder' || EXT[extOf(f.name)]);
   $('#gList').innerHTML = files.length ? files.map(f => f.mimeType.endsWith('folder') ? `<div class="item" data-folder="${f.id}" data-name="${esc(f.name)}">📁 ${esc(f.name)}</div>` : `<div class="item" data-gfile="${f.id}" data-name="${esc(f.name)}" data-size="${f.size || 0}"><span>${esc(f.name)}</span><small>${fsize(+f.size || 0)}</small></div>`).join('') : '<p class="note">열 수 있는 파일이 없습니다.</p>';
 }
+// 서재 폴더(하위 폴더 3단계까지)의 책을 서재에 등록한다. 파일은 열 때 받는다
+async function gScan() {
+  if (!S.gFolder || !GD.token || Date.now() > GD.exp) return 0;
+  let added = 0, seen = 0; const todo = [{ id: S.gFolder.id, d: 0 }];
+  while (todo.length && seen < 3000) {
+    const f = todo.shift(); let tok = '';
+    do {
+      const j = await (await gFetch(`${GAPI}files?q=${encodeURIComponent(`'${f.id}' in parents and trashed=false`)}&fields=nextPageToken,files(id,name,mimeType,size)&pageSize=1000${tok ? '&pageToken=' + tok : ''}`)).json();
+      for (const x of j.files) {
+        seen++;
+        if (x.mimeType.endsWith('folder')) { if (f.d < 3) todo.push({ id: x.id, d: f.d + 1 }); continue; }
+        const type = EXT[extOf(x.name)]; if (!type || B.some(b => b.id === 'g:' + x.id)) continue;
+        B.push({ id: 'g:' + x.id, name: x.name, type, size: +x.size || 0, added: Date.now(), last: 0, pct: 0, pos: null, marks: [], driveId: x.id }); added++;
+      }
+      tok = j.nextPageToken;
+    } while (tok);
+  }
+  if (added) { ls.set('books', B); if (!cur) renderLib(); }
+  return added;
+}
+function gFolderLabel() { $('#gFolderNow').textContent = S.gFolder ? '서재 폴더: ' + S.gFolder.name : '서재 폴더를 지정하면 그 안의 책이 서재에 자동으로 올라옵니다.'; }
 async function gConnect() {
   if (!G_CLIENT_ID) { $('#gMsg').textContent = '구글 로그인은 아직 준비 중입니다. 앱 등록이 끝나면 이 버튼으로 바로 로그인됩니다.'; return; }
-  try { await gToken(true); $('#gSetup').hidden = true; $('#gBrowse').hidden = false; $('#btnSync').hidden = false; await gList(); gSync(); }
+  try { await gToken(true); $('#gSetup').hidden = true; $('#gBrowse').hidden = false; $('#btnSync').hidden = false; gFolderLabel(); await gList(); await gSync(); gScan().catch(() => {}); }
   catch (e) { $('#gMsg').textContent = e.message === 'gis' ? '지금 이 화면에서는 구글 연결이 막혀 있습니다. 뷰어를 별도 주소에 올린 뒤에 연결할 수 있습니다.' : '로그인하지 못했습니다 (' + e.message + '). 잠시 뒤 다시 눌러 주세요.'; }
 }
 async function gSync(manual) {
   if (!GD.token) { if (manual) toast('먼저 구글 드라이브를 연결해 주세요'); return; }
+  if (!manual && Date.now() > GD.exp) return; // 자동 동기화는 로그인 창을 띄우지 않는다
   try {
     if (!GD.syncId) { const j = await (await gFetch(`${GAPI}files?spaces=appDataFolder&q=${encodeURIComponent("name='seojae-sync.json'")}&fields=files(id)`)).json(); GD.syncId = j.files[0]?.id || null; }
     let remote = []; if (GD.syncId) remote = (await (await gFetch(`${GAPI}files/${GD.syncId}?alt=media`)).json()).books || [];
@@ -930,7 +1024,8 @@ async function gSync(manual) {
       const fd = new FormData(); fd.append('metadata', new Blob([JSON.stringify({ name: 'seojae-sync.json', parents: ['appDataFolder'] })], { type: 'application/json' })); fd.append('file', new Blob([body], { type: 'application/json' }));
       GD.syncId = (await (await gFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: fd })).json()).id;
     }
-    if (manual) toast('읽은 위치를 동기화했습니다');
+    const n = manual ? await gScan() : 0;
+    if (manual) toast(n ? `동기화했습니다. 서재 폴더에서 새 책 ${n}권을 올렸습니다` : '읽은 위치를 동기화했습니다');
   } catch (e) { if (manual) toast('동기화하지 못했습니다: ' + e.message); }
 }
 
@@ -944,8 +1039,13 @@ $('#tabLog').onclick = () => { $('#tabLog').setAttribute('aria-selected', true);
 $('#list').onclick = e => {
   const del = e.target.closest('[data-del]');
   if (del) { if (del.classList.contains('sure')) removeBook(del.dataset.del); else { del.classList.add('sure'); del.textContent = '정말 삭제'; setTimeout(() => { del.classList.remove('sure'); del.textContent = '삭제'; }, 3000); } return; }
-  const row = e.target.closest('.book'); if (row) openBook(B.find(b => b.id === row.dataset.id));
+  const ex = e.target.closest('[data-exp]');
+  if (ex) { openSeries.has(ex.dataset.exp) ? openSeries.delete(ex.dataset.exp) : openSeries.add(ex.dataset.exp); renderLib(); return; }
+  const row = e.target.closest('.book'); if (!row) return;
+  if (row.dataset.series) { const items = B.filter(b => !b.deleted && seriesOf(b.name)?.s === row.dataset.series).sort((a, b) => seriesOf(a.name).v - seriesOf(b.name).v); if (items.length) openBook(seriesPick(items)); return; }
+  openBook(B.find(b => b.id === row.dataset.id));
 };
+$('#cont').onclick = e => { const m = B.find(b => b.id === e.currentTarget.dataset.id && !b.deleted); if (m) openBook(m); };
 $('#list').onkeydown = e => { if (e.key === 'Enter' && e.target.classList.contains('book')) e.target.click(); };
 $('#log').onclick = e => { const r = e.target.closest('.logrow'); const m = r && B.find(b => b.id === r.dataset.id && !b.deleted); if (m) openBook(m); else if (r) toast('서재에서 삭제된 책입니다'); };
 let dragN = 0;
@@ -955,6 +1055,7 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('#drop').hidden = true; if (e.dataTransfer?.files.length) { if (cur) closeBook(); addFiles([...e.dataTransfer.files]); } });
 
 $('#bBack').onclick = closeBook;
+$('#nextBtn').onclick = e => { const m = B.find(b => b.id === e.currentTarget.dataset.id && !b.deleted); if (m) { closeBook(); openBook(m); } };
 $('#bPrev').onclick = () => cur.R.prev();
 $('#bNext').onclick = () => cur.R.next();
 $('#prog').onchange = e => cur.R.gotoPct(e.target.value / 1000);
@@ -1015,6 +1116,17 @@ addEventListener('pagehide', () => { if (cur) { savePos(); endSession(); ls.set(
 $('#themes').onclick = e => { const b = e.target.closest('[data-theme-k]'); if (b) { S.theme = b.dataset.themeK; S.bg = S.fg = ''; changed(); } };
 $('#sBg').oninput = $('#sFg').oninput = () => { S.bg = $('#sBg').value; S.fg = $('#sFg').value; saveSet(); applyLook(); };
 $('#sColorOff').onclick = () => { S.bg = S.fg = ''; changed(); };
+$('#presets').onclick = e => {
+  const d = e.target.closest('[data-preset-del]'); if (d) { S.presets.splice(+d.dataset.presetDel, 1); saveSet(); syncSetUI(); return; }
+  const b = e.target.closest('[data-preset]'); if (b) { Object.assign(S, S.presets[+b.dataset.preset].v); changed(); toast(S.presets[+b.dataset.preset].name + ' 설정으로 바꿨습니다'); }
+};
+$('#presetForm').onsubmit = e => {
+  e.preventDefault(); const name = $('#presetName').value.trim(); if (!name) { toast('묶음 이름을 적어 주세요'); return; }
+  const v = {}; LOOK.forEach(k => v[k] = S[k]);
+  const i = S.presets.findIndex(p => p.name === name); if (i >= 0) S.presets[i].v = v; else S.presets.push({ name, v });
+  $('#presetName').value = ''; saveSet(); syncSetUI(); toast(name + ' 묶음을 저장했습니다');
+};
+darkMq.addEventListener('change', () => { if (S.theme === 'auto') applyLook(); });
 $('#sFont').onchange = e => { S.font = e.target.value; changed(); document.fonts.ready.then(() => cur?.R.resize()); };
 $('#sFontAdd').onclick = () => $('#fontFile').click();
 $('#fontFile').onchange = async e => {
@@ -1045,8 +1157,12 @@ $('#tSleep').onchange = e => { clearTimeout(T.sleep); const m = +e.target.value;
 if (synth) synth.onvoiceschanged = loadVoices;
 
 // drive
-$('#btnDrive').onclick = () => { openSheet('#shDrive'); if (GD.token) { $('#gSetup').hidden = true; $('#gBrowse').hidden = false; } };
+$('#btnDrive').onclick = () => { openSheet('#shDrive'); gFolderLabel(); if (GD.token) { $('#gSetup').hidden = true; $('#gBrowse').hidden = false; } };
 $('#gConnect').onclick = gConnect;
+$('#gSetFolder').onclick = async () => {
+  const here = GD.path[GD.path.length - 1]; S.gFolder = { id: here.id, name: here.name }; saveSet(); gFolderLabel();
+  try { const n = await gScan(); toast(n ? `${here.name} 폴더에서 책 ${n}권을 서재에 올렸습니다` : `${here.name} 폴더를 서재 폴더로 지정했습니다`); } catch (err) { toast('폴더를 읽지 못했습니다: ' + err.message); }
+};
 $('#btnSync').onclick = () => gSync(true);
 $('#gFind').onsubmit = e => { e.preventDefault(); const q = $('#gQ').value.trim(); gList(q || undefined).catch(err => toast(err.message)); };
 $('#gCrumbs').onclick = e => { const b = e.target.closest('[data-crumb]'); if (b) { GD.path.length = +b.dataset.crumb + 1; $('#gQ').value = ''; gList().catch(err => toast(err.message)); } };
