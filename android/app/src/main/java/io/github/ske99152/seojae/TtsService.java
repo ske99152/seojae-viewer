@@ -1,0 +1,126 @@
+package io.github.ske99152.seojae;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+
+import java.util.Locale;
+
+/** 화면이 꺼져도 계속 읽도록 포그라운드 서비스에서 기기 TTS(삼성 TTS 우선)를 돌린다. */
+public class TtsService extends Service implements TextToSpeech.OnInitListener {
+    static final String SAMSUNG = "com.samsung.SMT";
+    static TtsService self;
+    static String[] pending; // 서비스/엔진 준비 전에 들어온 요청 {id, text, rate}
+
+    TextToSpeech tts;
+    boolean ready, triedDefault;
+    PowerManager.WakeLock wake;
+
+    static synchronized void speak(String id, String text, float rate) {
+        TtsService s = self;
+        if (s != null && s.ready) s.doSpeak(id, text, rate);
+        else pending = new String[]{id, text, String.valueOf(rate)};
+    }
+
+    static synchronized void cancel() {
+        pending = null;
+        TtsService s = self;
+        if (s != null && s.ready) s.tts.stop();
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        self = this;
+        wake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "seojae:tts");
+        wake.acquire(6 * 60 * 60 * 1000L);
+        boolean hasSamsung;
+        try {
+            getPackageManager().getPackageInfo(SAMSUNG, 0);
+            hasSamsung = true;
+        } catch (Exception e) {
+            hasSamsung = false;
+        }
+        triedDefault = !hasSamsung;
+        tts = hasSamsung ? new TextToSpeech(this, this, SAMSUNG) : new TextToSpeech(this, this);
+    }
+
+    @Override
+    public void onInit(int status) {
+        if (status != TextToSpeech.SUCCESS) {
+            if (!triedDefault) {
+                triedDefault = true;
+                tts = new TextToSpeech(this, this);
+            }
+            return;
+        }
+        tts.setLanguage(Locale.KOREAN);
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String id) { }
+            @Override public void onDone(String id) { done(id); }
+            @Override public void onError(String id) { done(id); }
+            @Override public void onStop(String id, boolean interrupted) { done(id); }
+        });
+        synchronized (TtsService.class) {
+            ready = true;
+            if (pending != null) {
+                String[] p = pending;
+                pending = null;
+                doSpeak(p[0], p[1], Float.parseFloat(p[2]));
+            }
+        }
+    }
+
+    void doSpeak(String id, String text, float rate) {
+        tts.setSpeechRate(rate);
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, new Bundle(), id);
+    }
+
+    static void done(String id) {
+        MainActivity.js("window.__ttsDone&&__ttsDone('" + id.replaceAll("[^A-Za-z0-9]", "") + "')");
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String title = intent == null ? null : intent.getStringExtra("title");
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("tts", "듣기", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, "tts")
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("서재 뷰어가 읽는 중")
+                .setContentText(title == null ? "" : title)
+                .setContentIntent(open)
+                .setOngoing(true)
+                .build();
+        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        else startForeground(1, n);
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        synchronized (TtsService.class) {
+            ready = false;
+            if (self == this) self = null;
+        }
+        if (tts != null) tts.shutdown();
+        if (wake.isHeld()) wake.release();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}

@@ -1,0 +1,40 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      # 서명 키는 저장소에 올리지 않고 빌드 캐시에만 둔다 (같은 키로 서명해야 덮어쓰기 설치가 된다)
+      - uses: actions/cache@v4
+        with:
+          path: android/keystore.jks
+          key: seojae-keystore-v1
+      - name: Make signing key if missing
+        run: |
+          test -f android/keystore.jks || keytool -genkeypair -keystore android/keystore.jks -storepass seojae-ci -keypass seojae-ci -alias seojae -keyalg RSA -keysize 2048 -validity 20000 -dname "CN=seojae-viewer"
+      - name: Build
+        working-directory: android
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/android/keystore.jks
+          VERSION_CODE: ${{ github.run_number }}
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk seojae.apk
+          gh release create "v${{ github.run_number }}" seojae.apk --title "서재 뷰어 앱 v${{ github.run_number }}" --notes "안드로이드 설치 파일"

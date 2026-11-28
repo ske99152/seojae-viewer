@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>서재 뷰어 로그인</title>
+<style>body{font-family:system-ui,sans-serif;max-width:420px;margin:80px auto;padding:0 20px;text-align:center;color:#1b2226;line-height:1.6}a.btn{display:inline-block;margin-top:20px;padding:14px 26px;border-radius:10px;background:#0f6b73;color:#fff;text-decoration:none;font-weight:600;font-size:17px}</style></head><body>
+<h1 style="font-size:20px" id="t">로그인 확인 중…</h1><p id="m"></p><a class="btn" id="go" hidden>서재 뷰어 앱으로 돌아가기</a>
+<script>
+var h = location.hash.slice(1), ok = /(^|&)access_token=/.test(h);
+history.replaceState(null, '', location.pathname);
+if (ok) {
+  var u = 'seojae://auth#' + h;
+  document.getElementById('t').textContent = '로그인되었습니다';
+  document.getElementById('m').textContent = '아래 버튼을 누르면 앱으로 돌아갑니다.';
+  var a = document.getElementById('go'); a.href = u; a.hidden = false;
+  location.href = u;
+} else {
+  document.getElementById('t').textContent = '로그인하지 못했습니다';
+  document.getElementById('m').textContent = '앱으로 돌아가 구글 로그인을 다시 눌러 주세요.';
+}
+</script></body></html>

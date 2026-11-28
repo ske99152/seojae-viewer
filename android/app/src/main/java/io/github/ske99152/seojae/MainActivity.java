@@ -1,0 +1,160 @@
+package io.github.ske99152.seojae;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+public class MainActivity extends Activity {
+    static final String HOME = "https://ske99152.github.io/seojae-viewer/";
+    static final int REQ_FILE = 1;
+    static MainActivity self;
+    WebView web;
+    ValueCallback<Uri[]> fileCb;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        self = this;
+        web = new WebView(this);
+        setContentView(web);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        web.addJavascriptInterface(new Bridge(), "AndroidApp");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                if (r.getUrl().toString().startsWith(HOME)) return false;
+                openExternal(r.getUrl().toString());
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try {
+                    startActivityForResult(i, REQ_FILE);
+                } catch (Exception e) {
+                    fileCb = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+        }
+        web.loadUrl(HOME);
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleIntent(intent);
+    }
+
+    // seojae://auth#access_token=...&expires_in=...  (구글 로그인 뒤 브라우저에서 돌아옴)
+    void handleIntent(Intent intent) {
+        Uri d = intent == null ? null : intent.getData();
+        if (d == null || !"seojae".equals(d.getScheme())) return;
+        String frag = d.getEncodedFragment();
+        if (frag == null) return;
+        String token = "", exp = "3600";
+        for (String kv : frag.split("&")) {
+            if (kv.startsWith("access_token=")) token = kv.substring(13).replaceAll("[^A-Za-z0-9._~-]", "");
+            if (kv.startsWith("expires_in=")) exp = kv.substring(11).replaceAll("[^0-9]", "");
+        }
+        if (exp.isEmpty()) exp = "3600";
+        js("window.__gAuth&&__gAuth('" + token + "'," + exp + ")");
+    }
+
+    void openExternal(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) { /* 열 수 있는 앱 없음 */ }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req != REQ_FILE || fileCb == null) return;
+        Uri[] out = null;
+        if (res == RESULT_OK && data != null) {
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                out = new Uri[clip.getItemCount()];
+                for (int i = 0; i < out.length; i++) out[i] = clip.getItemAt(i).getUri();
+            } else if (data.getData() != null) {
+                out = new Uri[]{data.getData()};
+            }
+        }
+        fileCb.onReceiveValue(out);
+        fileCb = null;
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("(window.appBack?appBack():false)", v -> {
+            if (!"true".equals(v)) moveTaskToBack(true);
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopService(new Intent(this, TtsService.class));
+        if (self == this) self = null;
+        super.onDestroy();
+    }
+
+    static void js(String code) {
+        MainActivity a = self;
+        if (a != null) a.runOnUiThread(() -> a.web.evaluateJavascript(code, null));
+    }
+
+    class Bridge {
+        @JavascriptInterface
+        public void openExternal(String url) {
+            if (url != null && url.startsWith("https://")) MainActivity.this.openExternal(url);
+        }
+
+        @JavascriptInterface
+        public void ttsStart(String title) {
+            Intent i = new Intent(MainActivity.this, TtsService.class).putExtra("title", title);
+            startForegroundService(i);
+        }
+
+        @JavascriptInterface
+        public void ttsSpeak(String id, String text, double rate) {
+            TtsService.speak(id, text, (float) rate);
+        }
+
+        @JavascriptInterface
+        public void ttsStop() {
+            TtsService.cancel();
+        }
+
+        @JavascriptInterface
+        public void ttsEnd() {
+            TtsService.cancel();
+            stopService(new Intent(MainActivity.this, TtsService.class));
+        }
+    }
+}
