@@ -834,7 +834,7 @@ async function restoreFonts() { for (const f of S.fonts) { try { const b = await
 
 /* ---------- Google Drive ---------- */
 const GD = { token: null, exp: 0, path: [{ id: 'root', name: '내 드라이브' }], syncId: null };
-const G_CLIENT_ID = ''; // 구글 클라우드 콘솔에서 앱 등록 후 채움
+const G_CLIENT_ID = '99920518865-sokscfp556ti58m0tghuj7mp6c35a2ot.apps.googleusercontent.com';
 const G_SCOPE = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.appdata';
 const GAPI = 'https://www.googleapis.com/drive/v3/';
 function loadGIS() { return new Promise((res, rej) => { if (window.google?.accounts?.oauth2) return res(); const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = () => res(); s.onerror = () => rej(new Error('gis')); document.head.append(s); }); }
