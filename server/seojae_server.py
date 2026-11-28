@@ -65,6 +65,12 @@ def install(conf):
         winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, cmd)
     subprocess.Popen([pythonw(), os.path.abspath(__file__)], cwd=HERE, close_fds=True,
                      creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+    if conf.get('tunnel'):  # 외부 주소용 터널도 창 없이 같이 켠다
+        tcmd = cmd + ' --run-tunnel'
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.SetValueEx(k, RUN_NAME + 'Tunnel', 0, winreg.REG_SZ, tcmd)
+        subprocess.Popen([pythonw(), os.path.abspath(__file__), '--run-tunnel'], cwd=HERE, close_fds=True,
+                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
     print('설치했습니다. 지금 켰고, 앞으로 윈도우에 로그인하면 창 없이 자동으로 켜집니다.')
 
 
@@ -72,7 +78,11 @@ def uninstall():
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
-            winreg.DeleteValue(k, RUN_NAME)
+            for name in (RUN_NAME, RUN_NAME + 'Tunnel'):
+                try:
+                    winreg.DeleteValue(k, name)
+                except OSError:
+                    pass
     except OSError:
         pass
     print('자동 시작을 해제했습니다. 켜져 있는 서버는 PC를 다시 켜면 꺼집니다.')
@@ -274,10 +284,14 @@ def main():
     ap.add_argument('--install', action='store_true')
     ap.add_argument('--uninstall', action='store_true')
     ap.add_argument('--url')
+    ap.add_argument('--run-tunnel', action='store_true')
     a = ap.parse_args()
     if a.uninstall:
         return uninstall()
     conf = load_conf(a.root, a.port)
+    if a.run_tunnel:
+        import subprocess
+        return subprocess.call(conf['tunnel'], creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if a.url:
         conf['url'] = a.url.rstrip('/')
         with open(CONF, 'w', encoding='utf-8') as f:
