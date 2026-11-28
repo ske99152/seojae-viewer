@@ -136,6 +136,7 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
     <h1>서재</h1>
     <button class="primary" id="btnOpen">파일 열기</button>
     <button id="btnDrive">구글 드라이브</button>
+    <button id="btnPc" hidden>내 PC</button>
     <button id="btnSync" hidden>동기화</button>
   </header>
   <div class="tabs" role="tablist">
@@ -277,6 +278,18 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:8px"><button id="gSetFolder" style="font-size:13px">이 폴더를 서재 폴더로 지정</button><span class="note" id="gFolderNow" style="margin:0"></span></div>
       <div id="gList"></div>
     </div>
+    <p class="note" style="margin-top:20px"><a href="#" id="pcLink">내 PC의 책 폴더 연결하기</a></p>
+  </div>
+</aside>
+
+<aside class="sheet" id="shPc" hidden style="position:fixed">
+  <div class="hd"><h2>내 PC 책 서버</h2><button class="ghost" data-close>닫기</button></div>
+  <div class="bd">
+    <p class="note">내 PC에 서재 책 서버를 켜 두면, PC의 책 폴더를 여기서 바로 읽고 읽은 위치도 PC에 저장합니다. 서버 창에 나오는 주소와 연결 키를 넣어 주세요.</p>
+    <div class="row"><label for="pcUrl">서버 주소</label><input type="text" id="pcUrl" placeholder="https://…" autocomplete="off" autocapitalize="off" spellcheck="false"><span></span></div>
+    <div class="row"><label for="pcKey">연결 키</label><input type="text" id="pcKey" autocomplete="off" autocapitalize="off" spellcheck="false"><span></span></div>
+    <div style="display:flex;gap:8px;padding-top:8px"><button class="primary" id="pcSave">연결</button><button id="pcRescan" hidden>책 목록 새로 읽기</button><button id="pcOff" hidden>연결 해제</button></div>
+    <p class="note" id="pcMsg"></p>
   </div>
 </aside>
 
@@ -322,7 +335,7 @@ const DB = {
 
 const DEF = { font: 'Noto Serif KR', size: 19, lh: 1.8, ls: 0, para: 0.6, indent: 1, align: 'justify', weight: 400,
   mx: 24, my: 36, maxw: 720, mode: 'page', two: 'auto', anim: 1, theme: 'auto', bg: '', fg: '',
-  presets: [{ name: '낮', v: { theme: 'paper', bg: '', fg: '' } }, { name: '밤', v: { theme: 'dark', bg: '', fg: '' } }], gFolder: null,
+  presets: [{ name: '낮', v: { theme: 'paper', bg: '', fg: '' } }, { name: '밤', v: { theme: 'dark', bg: '', fg: '' } }], gFolder: null, pc: null,
   dir: 'ltr', awake: 1, imgFit: 'width', pdfZoom: 100, pdfInvert: 0,
   ttsVoice: '', ttsRate: 1, ttsDlg: 1, ttsVoice2: '', ttsPitch: 1, ttsPitch2: 1.12, ttsGap: 350, volKeys: 1, sort: 'recent', fonts: [] };
 const S = Object.assign({}, DEF, ls.get('set', {}));
@@ -401,7 +414,7 @@ function bookRow(b, vol) {
     <div class="book${vol ? ' vol' : ''}" data-id="${esc(b.id)}" tabindex="0" role="button">
       <div class="chip">${esc(b.type === 'vol' ? (b.vtype === 'img' || b.vtype === 'zip' ? '만화' : b.vtype) : b.type === 'zip' ? '만화' : b.type === 'img' ? '사진' : b.type)}</div>
       <div><div class="nm">${esc(b.name)}</div>
-        <div class="sub"><span>${Math.round((b.pct || 0) * 100)}%</span><span>${ago(b.last)}</span><span>${fsize(b.size)}</span>${b.vkind === 'imgs' ? `<span>${b.driveId ? '드라이브 · ' : ''}묶음에서 바로 보기</span>` : b.driveId ? `<span>${HAVE.has(b.id) ? '드라이브' : '드라이브 · 받기 전'}</span>` : HAVE.has(b.id) || b.type === 'vol' ? '' : '<span>이 기기에 파일 없음</span>'}${b.sample ? '<span>예시</span>' : ''}</div>
+        <div class="sub"><span>${Math.round((b.pct || 0) * 100)}%</span><span>${ago(b.last)}</span><span>${fsize(b.size)}</span>${b.vkind === 'imgs' ? `<span>${b.driveId ? '드라이브 · ' : b.pcPath ? '내 PC · ' : ''}묶음에서 바로 보기</span>` : b.driveId ? `<span>${HAVE.has(b.id) ? '드라이브' : '드라이브 · 받기 전'}</span>` : b.pcPath ? `<span>${HAVE.has(b.id) ? '내 PC' : '내 PC · 받기 전'}</span>` : HAVE.has(b.id) || b.type === 'vol' ? '' : '<span>이 기기에 파일 없음</span>'}${b.sample ? '<span>예시</span>' : ''}</div>
         <div class="bar"><i style="width:${(b.pct || 0) * 100}%"></i></div></div>
       <button class="del" data-del="${esc(b.id)}">삭제</button>
     </div>`;
@@ -606,11 +619,13 @@ async function zipRead(src, e) {
   if (e.method === 8) return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
   throw new Error('이 압축 방식은 열 수 없습니다');
 }
+const pcSrc = (path, size) => ({ size, read: async (a, b) => new Uint8Array(await (await pcFetch('file?p=' + encodeURIComponent(path), { headers: { Range: `bytes=${a}-${b - 1}` } })).arrayBuffer()) });
 const isBundle = m => m.type === 'zip' && m.size > BIG;
 async function bigSrc(p) {
   const f = BIGF.get(p.id) || await DB.get('f:' + p.id);
   if (f) return blobSrc(f);
   if (p.driveId) return driveSrc(p.driveId, p.size);
+  if (p.pcPath) return pcSrc(p.pcPath, p.size);
   throw new Error('이 기기에는 묶음 파일이 없습니다. 파일을 다시 열어 주세요');
 }
 async function bigIndex(p, src) { let ix = await DB.get('zi:' + p.id); if (!ix) { ix = await zipIndex(src); await DB.set('zi:' + p.id, ix); } return ix; }
@@ -641,7 +656,7 @@ async function openBig(m) {
     if (vols.length === 1 && vols[0].kind === 'imgs') return imgsBook(src, ix, vols[0].key);
     for (const v of vols) {
       const id = m.id + '#' + v.key; if (B.some(b => b.id === id)) continue;
-      B.push({ id, name: v.name, type: 'vol', size: v.size, added: Date.now(), last: 0, pct: 0, pos: null, marks: [], parent: m.id, vkey: v.key, vkind: v.kind, vtype: v.vtype, driveId: m.driveId });
+      B.push({ id, name: v.name, type: 'vol', size: v.size, added: Date.now(), last: 0, pct: 0, pos: null, marks: [], parent: m.id, vkey: v.key, vkind: v.kind, vtype: v.vtype, driveId: m.driveId, pcPath: m.pcPath });
     }
     m.bundle = true; ls.set('books', B); renderLib(); toast(`${m.name}: ${vols.length}권으로 나눠 서재에 올렸습니다`, 4000);
     return null;
@@ -705,6 +720,7 @@ async function openBook(m) {
   }
   let blob = pre ? null : await DB.get('f:' + m.id);
   if (!pre && !blob && m.driveId) { try { blob = await gDownload(m.driveId, m.name, m.size); await DB.set('f:' + m.id, blob); HAVE.add(m.id); saveHave(); } catch (e) { toast('드라이브에서 받지 못했습니다. 구글 드라이브를 먼저 연결해 주세요'); return; } }
+  if (!pre && !blob && m.pcPath) { try { blob = await pcDownload(m); await DB.set('f:' + m.id, blob); HAVE.add(m.id); saveHave(); } catch (e) { toast('내 PC에서 받지 못했습니다: ' + (e.message || e), 5000); return; } }
   if (!pre && !blob) { toast('이 기기에는 파일이 없습니다. 같은 파일을 다시 열면 읽던 곳에서 이어집니다'); return; }
   toast('여는 중…', 60000);
   try {
@@ -748,7 +764,7 @@ function closeBook() {
   ttsStop(); savePos(); endSession(); $('#nextBtn').hidden = true; cur.R.close(); cur.book.close(); cur = null; setWake(false); syncVolKeys();
   ls.set('books', B);
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  $('#reader').hidden = true; $('#lib').hidden = false; renderLib(); renderLog(); gSync();
+  $('#reader').hidden = true; $('#lib').hidden = false; renderLib(); renderLog(); gSync(); pcSync();
 }
 
 /* ---------- flow reader (txt, epub, html, docx) ---------- */
@@ -1134,6 +1150,59 @@ async function gSync(manual) {
   } catch (e) { if (manual) toast('동기화하지 못했습니다: ' + e.message); }
 }
 
+/* ---------- 내 PC 책 서버 ---------- */
+async function pcFetch(path, opt = {}) {
+  if (!S.pc) throw new Error('내 PC 서버가 연결되어 있지 않습니다');
+  let r;
+  try { r = await fetch(S.pc.url + '/api/' + path, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + S.pc.key } }); }
+  catch (e) { throw new Error('내 PC 서버에 닿지 않습니다. PC와 서버가 켜져 있는지 확인해 주세요'); }
+  if (r.status === 401) throw new Error('연결 키가 맞지 않습니다');
+  if (!r.ok) throw new Error('내 PC 서버 오류 ' + r.status);
+  return r;
+}
+async function pcDownload(m) {
+  const r = await pcFetch('file?p=' + encodeURIComponent(m.pcPath)), rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; toast(`${m.name} 받는 중 ${m.size ? Math.round(got / m.size * 100) + '%' : fsize(got)}`, 60000); }
+  $('#toast').hidden = true; return new Blob(parts);
+}
+// PC 책 폴더의 책을 서재에 등록한다. 파일은 열 때 받는다
+async function pcScan() {
+  const j = await (await pcFetch('list')).json(); let added = 0;
+  for (const x of j.files) {
+    const name = x.p.replace(/^.*\//, ''), type = EXT[extOf(name)], id = 'p:' + x.p;
+    if (!type || B.some(b => b.id === id)) continue;
+    B.push({ id, name, type, size: x.size, added: Date.now(), last: 0, pct: 0, pos: null, marks: [], pcPath: x.p }); added++;
+  }
+  if (added) { ls.set('books', B); if (!cur) renderLib(); }
+  return added;
+}
+async function pcSync(manual) {
+  if (!S.pc) return;
+  try {
+    const remote = (await (await pcFetch('sync')).json()).books || [];
+    for (const r of remote) { const l = B.find(b => b.id === r.id); if (!l) B.push(r); else if ((r.last || 0) > (l.last || 0)) Object.assign(l, r); }
+    ls.set('books', B); if (!cur) renderLib();
+    await pcFetch('sync', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: 1, t: Date.now(), books: B.filter(b => !b.sample) }) });
+    const n = manual ? await pcScan() : 0;
+    if (manual) toast(n ? `동기화했습니다. 내 PC에서 새 책 ${n}권을 올렸습니다` : '읽은 위치를 동기화했습니다');
+  } catch (e) { if (manual) toast('동기화하지 못했습니다: ' + e.message, 5000); }
+}
+function pcUI() {
+  $('#btnPc').hidden = !S.pc; if (S.pc) $('#btnSync').hidden = false;
+  $('#pcUrl').value = S.pc?.url || ''; $('#pcKey').value = S.pc?.key || '';
+  $('#pcRescan').hidden = $('#pcOff').hidden = !S.pc;
+}
+async function pcConnect(url, key) {
+  url = url.trim().replace(/\/+$/, ''); key = key.trim();
+  if (!/^https?:\/\//.test(url) || !key) { $('#pcMsg').textContent = '서버 주소(https://…)와 연결 키를 모두 넣어 주세요.'; return; }
+  const old = S.pc; S.pc = { url, key }; $('#pcMsg').textContent = '연결하는 중…';
+  try {
+    const j = await (await pcFetch('ping')).json(); ls.set('set', S); pcUI();
+    await pcSync(); const n = await pcScan();
+    $('#pcMsg').textContent = `연결했습니다. 책 폴더: ${j.name}` + (n ? ` · 책 ${n}권을 서재에 올렸습니다.` : '');
+  } catch (e) { S.pc = old; pcUI(); $('#pcUrl').value = url; $('#pcKey').value = key; $('#pcMsg').textContent = '연결하지 못했습니다: ' + e.message; }
+}
+
 /* ---------- events ---------- */
 $('#btnOpen').onclick = () => $('#file').click();
 $('#file').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
@@ -1268,7 +1337,11 @@ $('#gSetFolder').onclick = async () => {
   const here = GD.path[GD.path.length - 1]; S.gFolder = { id: here.id, name: here.name }; saveSet(); gFolderLabel();
   try { const n = await gScan(); toast(n ? `${here.name} 폴더에서 책 ${n}권을 서재에 올렸습니다` : `${here.name} 폴더를 서재 폴더로 지정했습니다`); } catch (err) { toast('폴더를 읽지 못했습니다: ' + err.message); }
 };
-$('#btnSync').onclick = () => gSync(true);
+$('#btnSync').onclick = () => { if (GD.token || !S.pc) gSync(true); if (S.pc) pcSync(true); };
+$('#btnPc').onclick = $('#pcLink').onclick = e => { e.preventDefault(); pcUI(); $('#pcMsg').textContent = ''; openSheet('#shPc'); };
+$('#pcSave').onclick = () => pcConnect($('#pcUrl').value, $('#pcKey').value);
+$('#pcRescan').onclick = async () => { try { const n = await pcScan(); $('#pcMsg').textContent = n ? `새 책 ${n}권을 서재에 올렸습니다.` : '새로 올릴 책이 없습니다.'; } catch (e) { $('#pcMsg').textContent = e.message; } };
+$('#pcOff').onclick = () => { S.pc = null; ls.set('set', S); pcUI(); $('#pcMsg').textContent = '연결을 해제했습니다. 서재의 책 목록과 읽은 위치는 그대로 남습니다.'; };
 $('#gFind').onsubmit = e => { e.preventDefault(); const q = $('#gQ').value.trim(); gList(q || undefined).catch(err => toast(err.message)); };
 $('#gCrumbs').onclick = e => { const b = e.target.closest('[data-crumb]'); if (b) { GD.path.length = +b.dataset.crumb + 1; $('#gQ').value = ''; gList().catch(err => toast(err.message)); } };
 $('#gList').onclick = async e => {
@@ -1325,6 +1398,9 @@ window.appBack = () => { if (!$$('.sheet').every(s => s.hidden)) { closeSheets()
   await DB.open(); await restoreFonts();
   if (!B.length) await addFile(new Blob([SAMPLE]), '서재 뷰어 사용 안내.txt', { sample: true });
   $('#sort').value = S.sort; applyLook(); renderLib(); showBars(false); loadVoices();
+  const hp = new URLSearchParams(location.hash.slice(1));
+  if (hp.get('pc') && hp.get('k')) { history.replaceState(null, '', location.pathname + location.search); openSheet('#shPc'); pcConnect(hp.get('pc'), hp.get('k')); }
+  else if (S.pc) { pcUI(); pcSync().then(() => pcScan()).catch(() => {}); }
 })();
 </script>
 </body>
