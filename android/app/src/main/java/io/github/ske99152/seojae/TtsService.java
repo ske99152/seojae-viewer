@@ -46,15 +46,18 @@ public class TtsService extends Service implements TextToSpeech.OnInitListener {
         self = this;
         wake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "seojae:tts");
         wake.acquire(6 * 60 * 60 * 1000L);
-        boolean hasSamsung;
+        // 사용자가 고른 엔진 → 없으면 삼성 TTS → 그것도 없으면 폰 기본 엔진
+        String engine = getSharedPreferences("seojae", 0).getString("engine", "");
+        if (engine.isEmpty()) engine = SAMSUNG;
+        boolean has;
         try {
-            getPackageManager().getPackageInfo(SAMSUNG, 0);
-            hasSamsung = true;
+            getPackageManager().getPackageInfo(engine, 0);
+            has = true;
         } catch (Exception e) {
-            hasSamsung = false;
+            has = false;
         }
-        triedDefault = !hasSamsung;
-        tts = hasSamsung ? new TextToSpeech(this, this, SAMSUNG) : new TextToSpeech(this, this);
+        triedDefault = !has;
+        tts = has ? new TextToSpeech(this, this, engine) : new TextToSpeech(this, this);
     }
 
     @Override

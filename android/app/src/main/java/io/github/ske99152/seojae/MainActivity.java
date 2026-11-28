@@ -3,6 +3,7 @@ package io.github.ske99152.seojae;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -166,6 +167,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void ttsSpeakP(String id, String text, double rate, String voice, double pitch) {
             TtsService.speak(id, text, (float) rate, voice == null ? "" : voice, (float) pitch);
+        }
+
+        // 폰에 깔린 읽기 엔진 목록: [{"p":"패키지","n":"이름"}]
+        @JavascriptInterface
+        public String ttsEngines() {
+            StringBuilder sb = new StringBuilder("[");
+            for (ResolveInfo r : getPackageManager().queryIntentServices(new Intent("android.intent.action.TTS_SERVICE"), 0)) {
+                if (sb.length() > 1) sb.append(',');
+                String name = String.valueOf(r.loadLabel(getPackageManager())).replaceAll("[\\\\\"\\p{Cntrl}]", " ");
+                sb.append("{\"p\":\"").append(r.serviceInfo.packageName).append("\",\"n\":\"").append(name).append("\"}");
+            }
+            return sb.append("]").toString();
+        }
+
+        @JavascriptInterface
+        public String ttsEngine() {
+            return getSharedPreferences("seojae", 0).getString("engine", "");
+        }
+
+        @JavascriptInterface
+        public void ttsSetEngine(String pkg) {
+            getSharedPreferences("seojae", 0).edit().putString("engine", pkg == null ? "" : pkg).apply();
         }
 
         @JavascriptInterface
