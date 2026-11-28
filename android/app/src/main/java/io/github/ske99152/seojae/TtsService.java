@@ -13,6 +13,7 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 
 import java.util.Locale;
 
@@ -20,16 +21,17 @@ import java.util.Locale;
 public class TtsService extends Service implements TextToSpeech.OnInitListener {
     static final String SAMSUNG = "com.samsung.SMT";
     static TtsService self;
-    static String[] pending; // 서비스/엔진 준비 전에 들어온 요청 {id, text, rate}
+    static String[] pending; // 서비스/엔진 준비 전에 들어온 요청 {id, text, rate, voice}
+    String curVoice = "";
 
     TextToSpeech tts;
     boolean ready, triedDefault;
     PowerManager.WakeLock wake;
 
-    static synchronized void speak(String id, String text, float rate) {
+    static synchronized void speak(String id, String text, float rate, String voice) {
         TtsService s = self;
-        if (s != null && s.ready) s.doSpeak(id, text, rate);
-        else pending = new String[]{id, text, String.valueOf(rate)};
+        if (s != null && s.ready) s.doSpeak(id, text, rate, voice);
+        else pending = new String[]{id, text, String.valueOf(rate), voice};
     }
 
     static synchronized void cancel() {
@@ -76,12 +78,33 @@ public class TtsService extends Service implements TextToSpeech.OnInitListener {
             if (pending != null) {
                 String[] p = pending;
                 pending = null;
-                doSpeak(p[0], p[1], Float.parseFloat(p[2]));
+                doSpeak(p[0], p[1], Float.parseFloat(p[2]), p[3]);
             }
         }
+        sendVoices();
     }
 
-    void doSpeak(String id, String text, float rate) {
+    // 한국어 음성 목록을 화면(웹)으로 보낸다
+    void sendVoices() {
+        StringBuilder sb = new StringBuilder("[");
+        try {
+            for (Voice v : tts.getVoices()) {
+                if (!"ko".equals(v.getLocale().getLanguage())) continue;
+                if (sb.length() > 1) sb.append(',');
+                sb.append("{n:'").append(v.getName().replaceAll("[^A-Za-z0-9_#.-]", "")).append("',net:").append(v.isNetworkConnectionRequired()).append('}');
+            }
+        } catch (Exception e) { /* 음성 목록을 주지 않는 엔진 */ }
+        MainActivity.js("window.__ttsVoices&&__ttsVoices(" + sb.append("]") + ")");
+    }
+
+    void doSpeak(String id, String text, float rate, String voice) {
+        if (!voice.equals(curVoice)) {
+            curVoice = voice;
+            try {
+                if (voice.isEmpty()) tts.setLanguage(Locale.KOREAN);
+                else for (Voice v : tts.getVoices()) if (v.getName().equals(voice)) { tts.setVoice(v); break; }
+            } catch (Exception e) { /* 기본 음성으로 계속 */ }
+        }
         tts.setSpeechRate(rate);
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, new Bundle(), id);
     }

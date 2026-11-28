@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -20,6 +21,7 @@ public class MainActivity extends Activity {
     static MainActivity self;
     WebView web;
     ValueCallback<Uri[]> fileCb;
+    volatile boolean volKeys; // 책을 보는 중일 때만 볼륨 키로 쪽을 넘긴다
 
     @Override
     protected void onCreate(Bundle state) {
@@ -111,6 +113,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (volKeys && (k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) js("window.appKey&&appKey(" + (k == KeyEvent.KEYCODE_VOLUME_DOWN ? 1 : -1) + ")");
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
     public void onBackPressed() {
         web.evaluateJavascript("(window.appBack?appBack():false)", v -> {
             if (!"true".equals(v)) moveTaskToBack(true);
@@ -143,7 +155,17 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void ttsSpeak(String id, String text, double rate) {
-            TtsService.speak(id, text, (float) rate);
+            TtsService.speak(id, text, (float) rate, "");
+        }
+
+        @JavascriptInterface
+        public void ttsSpeakV(String id, String text, double rate, String voice) {
+            TtsService.speak(id, text, (float) rate, voice == null ? "" : voice);
+        }
+
+        @JavascriptInterface
+        public void setVolumeKeys(boolean on) {
+            volKeys = on;
         }
 
         @JavascriptInterface
