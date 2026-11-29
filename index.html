@@ -185,14 +185,25 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
     <button id="tPlay" class="primary">일시정지</button>
     <button id="tNext" aria-label="다음 문단">⏭</button>
     <select id="tVoice" aria-label="음성"></select>
-    <select id="tRate" aria-label="속도"></select>
-    <select id="tSleep" aria-label="취침 타이머">
-      <option value="0">타이머 없음</option><option value="15">15분 뒤 정지</option><option value="30">30분 뒤 정지</option><option value="60">60분 뒤 정지</option>
-    </select>
     <span class="sp"></span>
+    <button id="tMore">속도·타이머</button>
     <button id="tSet">낭독 설정</button>
+    <button id="tHide">숨기기</button>
     <button id="tStop">끝내기</button>
   </div>
+
+  <aside class="sheet" id="shTts" hidden>
+    <div class="hd"><h2>속도 · 타이머 · 엔진</h2><button class="ghost" data-close>닫기</button></div>
+    <div class="bd">
+      <div class="row"><label for="tRate">배속</label><select id="tRate"></select><span></span></div>
+      <div class="row"><label for="tSleep">타이머</label><select id="tSleep">
+        <option value="0">타이머 없음</option><option value="5">5분 뒤 정지</option><option value="10">10분 뒤 정지</option><option value="15">15분 뒤 정지</option><option value="30">30분 뒤 정지</option><option value="60">60분 뒤 정지</option>
+      </select><span></span></div>
+      <div class="row"><label>움직이면 다시 시작</label><div class="seg" data-k="ttsMove"><button data-v="1">켜기</button><button data-v="0">끄기</button></div><span></span></div>
+      <p class="note">켜 두면 폰이 움직일 때마다 타이머가 처음부터 다시 셉니다. 폰이 고른 시간 동안 가만히 있으면(잠들었거나 자리를 비웠을 때) 낭독을 멈춥니다.</p>
+      <div class="row" id="engRow" hidden><label for="sEngine">읽기 엔진</label><select id="sEngine"></select><span></span></div>
+    </div>
+  </aside>
 
   <aside class="sheet" id="shToc" hidden>
     <div class="hd"><h2>목차와 책갈피</h2><button class="ghost" data-close>닫기</button></div>
@@ -246,13 +257,12 @@ input[type=text],input[type=search],select{border:1px solid var(--line);backgrou
       </div>
 
       <div class="grp" id="grpTts">듣기 (낭독)</div>
-      <div class="row" id="engRow" hidden><label for="sEngine">읽기 엔진</label><select id="sEngine"></select><span></span></div>
       <div class="row"><label>대사 구분해 읽기</label><div class="seg" data-k="ttsDlg"><button data-v="1">켜기</button><button data-v="0">끄기</button></div><span></span></div>
       <div class="row"><label for="sVoice2">대사 음성</label><select id="sVoice2"></select><span></span></div>
       <div class="row"><label for="sPitch">지문 높낮이</label><input type="range" id="sPitch" min="0.6" max="1.6" step="0.02"><output></output></div>
       <div class="row"><label for="sPitch2">대사 높낮이</label><input type="range" id="sPitch2" min="0.6" max="1.6" step="0.02"><output></output></div>
       <div class="row"><label for="sGap">문단 사이 쉼</label><input type="range" id="sGap" min="0" max="1500" step="50"><output></output></div>
-      <p class="note">따옴표 안의 대사를 지문과 다른 음성·높낮이로 읽습니다. 지문 음성과 속도는 듣기 막대에서 고릅니다.</p>
+      <p class="note">따옴표 안의 대사를 지문과 다른 음성·높낮이로 읽습니다. 지문 음성은 듣기 막대에서, 속도는 듣기 막대의 속도·타이머에서 고릅니다.</p>
 
       <div class="grp">조작</div>
       <div class="row"><label>넘김 방향</label><div class="seg" data-k="dir"><button data-v="ltr">오른쪽이 다음</button><button data-v="rtl">왼쪽이 다음</button></div><span></span></div>
@@ -337,7 +347,7 @@ const DEF = { font: 'Noto Serif KR', size: 19, lh: 1.8, ls: 0, para: 0.6, indent
   mx: 24, my: 36, maxw: 720, mode: 'page', two: 'auto', anim: 1, theme: 'auto', bg: '', fg: '',
   presets: [{ name: '낮', v: { theme: 'paper', bg: '', fg: '' } }, { name: '밤', v: { theme: 'dark', bg: '', fg: '' } }], gFolder: null, pc: null,
   dir: 'ltr', awake: 1, imgFit: 'width', pdfZoom: 100, pdfInvert: 0,
-  ttsVoice: '', ttsRate: 1, ttsDlg: 1, ttsVoice2: '', ttsPitch: 1, ttsPitch2: 1.12, ttsGap: 350, volKeys: 1, sort: 'recent', fonts: [] };
+  ttsVoice: '', ttsRate: 1, ttsDlg: 1, ttsVoice2: '', ttsPitch: 1, ttsPitch2: 1.12, ttsGap: 350, ttsMove: 1, volKeys: 1, sort: 'recent', fonts: [] };
 const S = Object.assign({}, DEF, ls.get('set', {}));
 const saveSet = debounce(() => ls.set('set', S), 200);
 let B = ls.get('books', []);
@@ -970,7 +980,16 @@ function ttsUnits(text) {
   }
   return out;
 }
-const ttsWait = ms => new Promise(r => setTimeout(r, ms));
+const ttsWait = ms => NATIVE && NATIVE.ttsSilence ? new Promise(res => { const id = 'u' + (T.uid = (T.uid || 0) + 1); T.pending = { id, res }; NATIVE.ttsSilence(id, ms); })
+  : NATIVE && document.hidden ? Promise.resolve() : new Promise(r => setTimeout(r, ms));
+function sleepEnd() { ttsPause(); $('#tSleep').value = '0'; toast('타이머가 끝나 멈췄습니다'); }
+window.__ttsTimerEnd = sleepEnd;
+// 타이머를 (다시) 건다. 앱에서는 화면이 꺼져도 움직임을 알 수 있게 앱이 맡는다
+function sleepSet() {
+  const m = +$('#tSleep').value; clearTimeout(T.sleep);
+  if (NATIVE && NATIVE.ttsTimer) { NATIVE.ttsTimer(m, !!+S.ttsMove); return; }
+  if (m) T.sleep = setTimeout(sleepEnd, m * 60000);
+}
 function speak(text, dlg) {
   const voice = dlg && S.ttsVoice2 ? S.ttsVoice2 : S.ttsVoice, pitch = +(dlg ? S.ttsPitch2 : S.ttsPitch) || 1;
   if (NATIVE) return new Promise(res => { const id = 'u' + (T.uid = (T.uid || 0) + 1); T.pending = { id, res }; NATIVE.ttsSpeakP ? NATIVE.ttsSpeakP(id, text, +S.ttsRate, voice || '', pitch) : NATIVE.ttsSpeakV ? NATIVE.ttsSpeakV(id, text, +S.ttsRate, voice || '') : NATIVE.ttsSpeak(id, text, +S.ttsRate); });
@@ -1007,8 +1026,8 @@ function ttsOpen() {
   loadVoices(); T.on = true; T.k = cur.R.ttsStart(); T.s = 0; showBars(false); closeSheets(); $('#ttsbar').hidden = false; ttsPlay();
 }
 function ttsStop() {
-  if (!T.on) return; T.on = false; T.playing = false; T.run++; if (NATIVE) { ttsCancel(); if (!T.chain) { NATIVE.ttsEnd(); T.live = false; } } else synth?.cancel(); clearTimeout(T.sleep); $('#tSleep').value = '0';
-  $('#ttsbar').hidden = true; cur?.R.ttsClear(); setWake(!!+S.awake && !!cur); syncVolKeys();
+  if (!T.on) return; T.on = false; T.playing = false; T.run++; if (NATIVE) { ttsCancel(); if (!T.chain) { NATIVE.ttsEnd(); T.live = false; } } else synth?.cancel(); if (!T.chain) { $('#tSleep').value = '0'; sleepSet(); }
+  $('#ttsbar').hidden = $('#shTts').hidden = true; cur?.R.ttsClear(); setWake(!!+S.awake && !!cur); syncVolKeys();
 }
 
 /* ---------- 목차 · 책갈피 · 찾기 ---------- */
@@ -1252,16 +1271,26 @@ $('#tocBody').onclick = async e => {
 };
 $('#findOut').onclick = async e => { const it = e.target.closest('.item'); if (it) { await cur.R.goto(+it.dataset.sec, +it.dataset.blk); closeSheets(); showBars(false); } };
 
+let tapK = null, tapT = 0, tapTimer = 0;
+function tapAct(cx) {
+  if (!cur) return;
+  const x = cx / innerWidth, fwd = S.dir === 'rtl' ? x < 0.3 : x > 0.7, back = S.dir === 'rtl' ? x > 0.7 : x < 0.3;
+  if (!$('#top').hidden) { showBars(false); return; }
+  if (fwd) cur.R.next(); else if (back) cur.R.prev(); else if (T.on) $('#ttsbar').hidden = false; else showBars(true);
+}
 stage.addEventListener('click', async e => {
   if (!cur) return;
-  if (String(getSelection()).length) return;
+  const again = T.on && tapK != null && Date.now() - tapT < 400;
+  if (String(getSelection()).length && !again) return;
   const sn = e.target.closest('[data-sec]'); if (sn && sn.closest('.secnav')) { +sn.dataset.sec > 0 ? Flow.nextSec() : Flow.prevSec(); return; }
   const a = e.target.closest('a'); if (a) { if (a.dataset.link) { e.preventDefault(); const i = cur.book.spine?.indexOf(a.dataset.link); if (i >= 0) Flow.goto(i, 0); } return; }
   if (!$$('.sheet').every(s => s.hidden)) { closeSheets(); return; }
-  if (T.on) { const b = e.target.closest('[data-k]'); if (b && cur.book.kind === 'flow') { ttsJump(+b.dataset.k); return; } }
-  const x = e.clientX / innerWidth, fwd = S.dir === 'rtl' ? x < 0.3 : x > 0.7, back = S.dir === 'rtl' ? x > 0.7 : x < 0.3;
-  if (!$('#top').hidden) { showBars(false); return; }
-  if (fwd) cur.R.next(); else if (back) cur.R.prev(); else if (!T.on) showBars(true);
+  if (T.on && cur.book.kind === 'flow') {
+    const b = e.target.closest('[data-k]'), k = b ? b.dataset.k : null; clearTimeout(tapTimer);
+    if (again && k != null && k === tapK) { tapK = null; getSelection().removeAllRanges(); ttsJump(+k); return; }
+    tapK = k; tapT = Date.now(); const cx = e.clientX; tapTimer = setTimeout(() => tapAct(cx), 300); return; // 두 번째 누름을 잠깐 기다린다
+  }
+  tapAct(e.clientX);
 });
 let tx = 0, ty = 0;
 stage.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
@@ -1311,7 +1340,7 @@ $('#fontFile').onchange = async e => {
 };
 for (const [id, [k]] of Object.entries(RANGES)) $('#' + id).oninput = e => { S[k] = +e.target.value; saveSet(); applyLook(); syncSetUI(); relayoutLater(); };
 const relayoutLater = debounce(() => cur?.R.resize(), 150);
-$('#shSet').addEventListener('click', e => { const b = e.target.closest('.seg[data-k] button'); if (!b) return; const k = b.parentElement.dataset.k, v = b.dataset.v; S[k] = /^\d+$/.test(v) ? +v : v; changed(); if (k === 'awake') setWake(!!+S.awake); });
+for (const id of ['#shSet', '#shTts']) $(id).addEventListener('click', e => { const b = e.target.closest('.seg[data-k] button'); if (!b) return; const k = b.parentElement.dataset.k, v = b.dataset.v; S[k] = /^\d+$/.test(v) ? +v : v; changed(); if (k === 'awake') setWake(!!+S.awake); if (k === 'ttsMove') sleepSet(); });
 $('#sEnc').onchange = async e => { const m = cur.m; m.enc = e.target.value; saveBooks(); const pos = cur.R.pos(); cur.book = await loadBook(m, await DB.get('f:' + m.id)); await Flow.open(pos); };
 $('#sFull').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => toast('이 화면에서는 전체 화면을 쓸 수 없습니다')); };
 
@@ -1324,10 +1353,17 @@ $('#tPlay').onclick = () => T.playing ? ttsPause() : ttsPlay();
 $('#tPrev').onclick = () => ttsJump(T.k - 1);
 $('#tNext').onclick = () => ttsJump(T.k + 1);
 $('#tStop').onclick = ttsStop;
+$('#tMore').onclick = () => { openSheet('#shTts'); syncSetUI(); };
+$('#tHide').onclick = () => { $('#ttsbar').hidden = true; toast('화면 가운데를 누르면 듣기 막대가 다시 나옵니다'); };
 $('#tSet').onclick = () => { openSheet('#shSet'); syncSetUI(); $('#grpTts').scrollIntoView(); };
 $('#sVoice2').onchange = e => { S.ttsVoice2 = e.target.value; saveSet(); };
 $('#sEngine').onchange = e => { NATIVE.ttsSetEngine(e.target.value); S.ttsVoice = S.ttsVoice2 = ''; saveSet(); __ttsVoices([]); const on = T.on; ttsStop(); toast(on ? '엔진을 바꿨습니다. 듣기를 다시 눌러 주세요' : '엔진을 바꿨습니다'); };
-$('#tSleep').onchange = e => { clearTimeout(T.sleep); const m = +e.target.value; if (m) T.sleep = setTimeout(() => { ttsPause(); $('#tSleep').value = '0'; toast('타이머가 끝나 멈췄습니다'); }, m * 60000); };
+$('#tSleep').onchange = sleepSet;
+// 앱 밖(웹)에서는 화면이 켜져 있는 동안만 움직임을 알 수 있다
+addEventListener('devicemotion', e => {
+  const a = e.acceleration; if (!a || !+S.ttsMove || !+$('#tSleep').value || (NATIVE && NATIVE.ttsTimer)) return;
+  if (Math.hypot(a.x || 0, a.y || 0, a.z || 0) > 1 && Date.now() - (T.moveT || 0) > 5000) { T.moveT = Date.now(); sleepSet(); }
+});
 if (synth) synth.onvoiceschanged = loadVoices;
 
 // drive

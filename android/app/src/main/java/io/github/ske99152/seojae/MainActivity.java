@@ -151,7 +151,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void ttsStart(String title) {
             Intent i = new Intent(MainActivity.this, TtsService.class).putExtra("title", title);
+            TtsService.halted = false;
             startForegroundService(i);
+        }
+
+        // 문단 사이 쉼을 엔진의 무음으로 낸다 (화면이 꺼지면 웹 쪽 타이머는 늦어진다)
+        @JavascriptInterface
+        public void ttsSilence(String id, int ms) {
+            TtsService.silence(id, ms);
+        }
+
+        // min분 뒤 낭독을 멈춘다. motion이면 폰이 움직일 때마다 다시 센다. 0이면 끈다
+        @JavascriptInterface
+        public void ttsTimer(int min, boolean motion) {
+            TtsService.setTimer(min, motion);
         }
 
         @JavascriptInterface
